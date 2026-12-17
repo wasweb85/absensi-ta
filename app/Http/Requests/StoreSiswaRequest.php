@@ -28,6 +28,15 @@ class StoreSiswaRequest extends FormRequest
                 ]);
             }
         }
+
+        if ($this->has('tanggal_masuk')) {
+            $rawTgl = trim((string) ($this->input('tanggal_masuk') ?? ''));
+            if ($rawTgl === '') {
+                $this->merge(['tanggal_masuk' => null]);
+            } elseif (preg_match('/^\d{4}-\d{2}$/', $rawTgl)) {
+                $this->merge(['tanggal_masuk' => $rawTgl.'-01']);
+            }
+        }
     }
 
     public function authorize(): bool
@@ -46,6 +55,7 @@ class StoreSiswaRequest extends FormRequest
             'nama_ortu' => 'nullable|string|max:150',
             'alamat' => 'nullable|string',
             'status' => 'nullable|in:aktif,nonaktif,lulus,pindah',
+            'tanggal_masuk' => 'nullable|date',
         ];
     }
 

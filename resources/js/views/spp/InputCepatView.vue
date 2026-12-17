@@ -199,7 +199,7 @@
                   : item.selected
                     ? 'bg-emerald-50/60 dark:bg-emerald-950/20'
                     : 'hover:bg-zinc-50/50 dark:hover:bg-zinc-800/40',
-                item.status === 'lunas' ? 'opacity-70' : ''
+                item.status === 'lunas' ? 'opacity-70' : item.status === 'belum_masuk' ? 'opacity-60' : ''
               ]"
               class="transition"
             >
@@ -207,7 +207,7 @@
                 <input
                   type="checkbox"
                   v-model="item.selected"
-                  :disabled="item.status === 'lunas'"
+                  :disabled="item.status === 'lunas' || item.status === 'belum_masuk'"
                   class="rounded border-zinc-300 text-emerald-600 focus:ring-emerald-500 w-4 h-4 cursor-pointer disabled:opacity-30"
                 />
               </td>
@@ -239,6 +239,12 @@
                   Kurang: Rp {{ formatRupiah(item.sisa_kurang) }}
                 </span>
                 <span
+                  v-else-if="item.status === 'belum_masuk'"
+                  class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-zinc-100 text-zinc-600 dark:bg-zinc-800 dark:text-zinc-400"
+                >
+                  Belum Masuk
+                </span>
+                <span
                   v-else
                   class="px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider bg-rose-100 text-rose-700 dark:bg-rose-900/60 dark:text-rose-300"
                 >
@@ -249,7 +255,7 @@
                 <input
                   type="number"
                   v-model.number="item.nominal"
-                  :disabled="!item.selected || item.status === 'lunas'"
+                  :disabled="!item.selected || item.status === 'lunas' || item.status === 'belum_masuk'"
                   class="w-full px-2.5 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 font-bold focus:ring-2 focus:ring-emerald-500 text-xs disabled:opacity-40"
                 />
                 <p
@@ -262,7 +268,7 @@
               <td class="p-3">
                 <select
                   v-model="item.metode"
-                  :disabled="!item.selected || item.status === 'lunas'"
+                  :disabled="!item.selected || item.status === 'lunas' || item.status === 'belum_masuk'"
                   class="w-full px-2 py-1.5 rounded-lg border border-zinc-300 dark:border-zinc-700 bg-white dark:bg-zinc-800 text-zinc-900 dark:text-zinc-100 text-xs disabled:opacity-40"
                 >
                   <option value="Tunai">Tunai</option>
@@ -614,6 +620,16 @@ function getTarifBulan(bulan, tahun, nominalKelasStandar = 15000) {
   return std > 0 ? std : 15000;
 }
 
+function isBeforeEntryMonth(tanggalMasuk, bulan, tahun) {
+  if (!tanggalMasuk) return false;
+  const str = String(tanggalMasuk).slice(0, 10);
+  const match = str.match(/^(\d{4})-(\d{2})/);
+  if (!match) return false;
+  const masukYm = (Number(match[1]) * 100) + Number(match[2]);
+  const periodeYm = (Number(tahun) * 100) + Number(bulan);
+  return periodeYm < masukYm;
+}
+
 function getAlokasiMultiBulanLabel(item) {
   if (!item || !item.nominal || item.status === 'lunas') return null;
   const nominal = Number(item.nominal);
@@ -729,8 +745,9 @@ async function fetchSantriByKelas() {
 
     santriItems.value = siswaList.map(s => {
       const tg = tagihanMap[s.id];
-      let status = 'belum_lunas';
-      let nominal = nominalPeriode;
+      const beforeEntry = !tg && isBeforeEntryMonth(s.tanggal_masuk, selectedBulan.value, selectedTahun.value);
+      let status = beforeEntry ? 'belum_masuk' : 'belum_lunas';
+      let nominal = beforeEntry ? 0 : nominalPeriode;
       let sisaKurang = 0;
 
       if (tg) {
@@ -756,7 +773,7 @@ async function fetchSantriByKelas() {
         sisa_kurang: sisaKurang,
         nominal,
         metode: defaultMetode.value,
-        selected: status !== 'lunas',
+        selected: !['lunas', 'belum_masuk'].includes(status),
       };
     });
   } catch (err) {
@@ -776,7 +793,7 @@ function applyDefaultMetode() {
 const filteredSantriItems = computed(() => {
   let list = santriItems.value;
   if (statusFilter.value === 'belum_lunas') {
-    list = list.filter(s => s.status !== 'lunas');
+    list = list.filter(s => ['belum_lunas', 'kurang_bayar'].includes(s.status));
   } else if (statusFilter.value === 'lunas') {
     list = list.filter(s => s.status === 'lunas');
   }
@@ -791,31 +808,31 @@ const filteredSantriItems = computed(() => {
 });
 
 const selectedCount = computed(() => {
-  return filteredSantriItems.value.filter(i => i.selected && i.status !== 'lunas').length;
+  return filteredSantriItems.value.filter(i => i.selected && !['lunas', 'belum_masuk'].includes(i.status)).length;
 });
 
 const totalNominalBayar = computed(() => {
   return filteredSantriItems.value
-    .filter(i => i.selected && i.status !== 'lunas')
+    .filter(i => i.selected && !['lunas', 'belum_masuk'].includes(i.status))
     .reduce((acc, curr) => acc + (Number(curr.nominal) || 0), 0);
 });
 
 const isAllSelected = computed(() => {
-  const eligible = filteredSantriItems.value.filter(i => i.status !== 'lunas');
+  const eligible = filteredSantriItems.value.filter(i => !['lunas', 'belum_masuk'].includes(i.status));
   return eligible.length > 0 && eligible.every(i => i.selected);
 });
 
 function toggleSelectAll(e) {
   const checked = e.target.checked;
   for (const item of filteredSantriItems.value) {
-    if (item.status !== 'lunas') {
+    if (!['lunas', 'belum_masuk'].includes(item.status)) {
       item.selected = checked;
     }
   }
 }
 
 async function submitBatchPayment() {
-  const selectedItems = filteredSantriItems.value.filter(i => i.selected && i.status !== 'lunas');
+  const selectedItems = filteredSantriItems.value.filter(i => i.selected && !['lunas', 'belum_masuk'].includes(i.status));
   if (selectedItems.length === 0) {
     toast.warning('Pilih minimal satu santri yang belum lunas.');
     return;

@@ -97,6 +97,7 @@
               <TableHead class="text-[10px] uppercase">Nama Lengkap</TableHead>
               <TableHead class="text-[10px] uppercase text-center">L/P</TableHead>
               <TableHead class="text-[10px] uppercase">Jilid</TableHead>
+              <TableHead class="text-[10px] uppercase">Mulai Masuk</TableHead>
               <TableHead class="text-[10px] uppercase">Wali &amp; WhatsApp</TableHead>
               <TableHead class="text-[10px] uppercase text-center">Status</TableHead>
               <TableHead class="text-[10px] uppercase text-center">Aksi</TableHead>
@@ -104,7 +105,7 @@
           </TableHeader>
           <TableBody>
             <TableRow v-if="isLoading">
-              <TableCell colspan="8" class="h-36 text-center text-muted-foreground text-xs">
+              <TableCell colspan="9" class="h-36 text-center text-muted-foreground text-xs">
                 <div class="flex flex-col items-center justify-center gap-2">
                   <LoaderCircle class="size-6 animate-spin text-primary" />
                   <span>Memuat data santri...</span>
@@ -113,7 +114,7 @@
             </TableRow>
 
             <TableRow v-else-if="siswaList.length === 0">
-              <TableCell colspan="8" class="h-32 text-center text-muted-foreground text-xs">
+              <TableCell colspan="9" class="h-32 text-center text-muted-foreground text-xs">
                 Tidak ada data santri yang ditemukan.
               </TableCell>
             </TableRow>
@@ -152,6 +153,15 @@
                 >
                   {{ s.kelas?.nama_kelas || '-' }}
                 </Badge>
+              </TableCell>
+
+              <TableCell class="text-xs whitespace-nowrap">
+                <span v-if="s.tanggal_masuk" class="font-medium text-foreground">
+                  {{ formatTanggalMasuk(s.tanggal_masuk) }}
+                </span>
+                <span v-else class="text-muted-foreground text-[11px]">
+                  Awal Ajaran (Juli)
+                </span>
               </TableCell>
 
               <TableCell class="text-xs">
@@ -301,6 +311,37 @@
                 <option value="pindah">Pindah</option>
               </select>
             </div>
+          </div>
+
+          <div class="space-y-1.5">
+            <Label for="formMasukBulan" class="text-xs font-medium">Bulan &amp; Tahun Mulai Masuk</Label>
+            <div class="grid grid-cols-2 gap-2">
+              <select
+                id="formMasukBulan"
+                v-model="form.masuk_bulan"
+                class="h-9 w-full rounded-lg border border-input bg-transparent px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+                @change="onMasukBulanChange"
+              >
+                <option value="">Awal Ajaran (Juli)</option>
+                <option v-for="b in bulanMasukOptions" :key="b.value" :value="b.value">
+                  {{ b.label }}
+                </option>
+              </select>
+              <select
+                id="formMasukTahun"
+                v-model="form.masuk_tahun"
+                :disabled="!form.masuk_bulan"
+                class="h-9 w-full rounded-lg border border-input bg-transparent px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring disabled:opacity-50 disabled:cursor-not-allowed"
+              >
+                <option value="">Pilih Tahun</option>
+                <option v-for="y in tahunMasukOptions" :key="y" :value="y">
+                  {{ y }}
+                </option>
+              </select>
+            </div>
+            <p class="text-[11px] text-muted-foreground leading-snug">
+              Opsional. Jika diisi, tunggakan SPP dihitung mulai bulan masuk. Kosongkan jika masuk sejak awal tahun ajaran (Juli 2026).
+            </p>
           </div>
 
           <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
@@ -657,6 +698,31 @@ const qrCanvasRef = ref(null);
 const showImportModal = ref(false);
 const importText = ref('');
 
+const bulanMasukOptions = [
+  { value: 1, label: 'Januari' },
+  { value: 2, label: 'Februari' },
+  { value: 3, label: 'Maret' },
+  { value: 4, label: 'April' },
+  { value: 5, label: 'Mei' },
+  { value: 6, label: 'Juni' },
+  { value: 7, label: 'Juli' },
+  { value: 8, label: 'Agustus' },
+  { value: 9, label: 'September' },
+  { value: 10, label: 'Oktober' },
+  { value: 11, label: 'November' },
+  { value: 12, label: 'Desember' },
+];
+
+const tahunMasukOptions = computed(() => {
+  const currentYear = new Date().getFullYear();
+  const maxYear = Math.max(2028, currentYear + 2);
+  const years = [];
+  for (let y = 2024; y <= maxYear; y++) {
+    years.push(y);
+  }
+  return years;
+});
+
 const form = ref({
   nisn: '',
   nama_lengkap: '',
@@ -666,7 +732,32 @@ const form = ref({
   nama_ortu: '',
   alamat: '',
   status: 'aktif',
+  masuk_bulan: '',
+  masuk_tahun: '',
 });
+
+const onMasukBulanChange = () => {
+  if (!form.value.masuk_bulan) {
+    form.value.masuk_tahun = '';
+  } else if (!form.value.masuk_tahun) {
+    form.value.masuk_tahun = new Date().getFullYear();
+  }
+};
+
+function buildTanggalMasukPayload(bulan, tahun) {
+  if (!bulan || !tahun) return null;
+  return `${Number(tahun)}-${String(Number(bulan)).padStart(2, '0')}-01`;
+}
+
+function formatTanggalMasuk(val) {
+  if (!val) return 'Awal Ajaran (Juli)';
+  const str = String(val).slice(0, 10);
+  const parts = str.split('-');
+  if (parts.length < 2) return str;
+  const d = new Date(Number(parts[0]), Number(parts[1]) - 1, 1);
+  if (Number.isNaN(d.getTime())) return str;
+  return d.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' });
+}
 
 function getCleanNamaKelas(name) {
   return (name || '').replace(/\s*\([^)]+\)\s*$/, '').trim();
@@ -1029,6 +1120,8 @@ const openAddModal = () => {
     nama_ortu: '',
     alamat: '',
     status: 'aktif',
+    masuk_bulan: '',
+    masuk_tahun: '',
   };
   showFormModal.value = true;
 };
@@ -1040,6 +1133,15 @@ const openEditModal = (student) => {
   originalEditPhoneRaw.value = String(student.no_hp_ortu || '').trim();
   originalEditPhoneNormalized.value = inspectIndonesianPhone(originalEditPhoneRaw.value).normalized;
   resetWaValidation();
+  let masukBulan = '';
+  let masukTahun = '';
+  if (student.tanggal_masuk) {
+    const parts = String(student.tanggal_masuk).slice(0, 10).split('-');
+    if (parts.length >= 2) {
+      masukTahun = Number(parts[0]) || '';
+      masukBulan = Number(parts[1]) || '';
+    }
+  }
   form.value = {
     nisn: student.nisn,
     nama_lengkap: student.nama_lengkap,
@@ -1049,6 +1151,8 @@ const openEditModal = (student) => {
     nama_ortu: student.nama_ortu || '',
     alamat: student.alamat || '',
     status: student.status,
+    masuk_bulan: masukBulan,
+    masuk_tahun: masukTahun,
   };
   showFormModal.value = true;
 };
@@ -1074,13 +1178,19 @@ const saveStudent = async () => {
     }
   }
 
+  const { masuk_bulan, masuk_tahun, ...restForm } = form.value;
+  const payload = {
+    ...restForm,
+    tanggal_masuk: buildTanggalMasukPayload(masuk_bulan, masuk_tahun),
+  };
+
   isSaving.value = true;
   try {
     if (isEditing.value) {
-      await api.put(`/siswa/${editingId.value}`, form.value);
+      await api.put(`/siswa/${editingId.value}`, payload);
       toast.success('Data santri berhasil diperbarui!');
     } else {
-      await api.post('/siswa', form.value);
+      await api.post('/siswa', payload);
       toast.success('Santri baru berhasil ditambahkan!');
     }
     resetWaValidation();

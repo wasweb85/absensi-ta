@@ -24,8 +24,19 @@ class Siswa extends Model
         'nama_ortu',
         'alamat',
         'status',
+        'tanggal_masuk',
         'foto',
     ];
+
+    /**
+     * @return array<string, string>
+     */
+    protected function casts(): array
+    {
+        return [
+            'tanggal_masuk' => 'date:Y-m-d',
+        ];
+    }
 
     public function kelas(): BelongsTo
     {

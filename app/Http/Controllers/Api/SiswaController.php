@@ -10,9 +10,12 @@ use App\Models\Kelas;
 use App\Models\Pengaturan;
 use App\Models\Siswa;
 use App\Services\GoogleSheetSyncService;
+use App\Services\SppBillingService;
+use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Log;
 
 class SiswaController extends Controller
 {
@@ -87,6 +90,12 @@ class SiswaController extends Controller
 
         $siswa = Siswa::create($validated);
 
+        try {
+            app(SppBillingService::class)->sinkronkanTagihanUntukSantri($siswa);
+        } catch (\Throwable $e) {
+            Log::warning('Isolasi kegagalan sinkron SPP (store siswa): '.$e->getMessage());
+        }
+
         ActivityLog::record(
             modul: 'santri',
             aksi: 'tambah',
@@ -130,6 +139,12 @@ class SiswaController extends Controller
         $validated = $request->validated();
 
         $siswa->update($validated);
+
+        try {
+            app(SppBillingService::class)->sinkronkanTagihanUntukSantri($siswa->fresh());
+        } catch (\Throwable $e) {
+            Log::warning('Isolasi kegagalan sinkron SPP (update siswa): '.$e->getMessage());
+        }
 
         ActivityLog::record(
             modul: 'santri',
@@ -183,12 +198,14 @@ class SiswaController extends Controller
             'items.*.nisn' => 'required|string',
             'items.*.nama_lengkap' => 'required|string',
             'items.*.kelas' => 'required|string',
+            'items.*.tanggal_masuk' => 'nullable|date',
         ]);
 
         $imported = 0;
         $errors = [];
+        $importedModels = [];
 
-        DB::transaction(function () use ($request, &$imported, &$errors) {
+        DB::transaction(function () use ($request, &$imported, &$errors, &$importedModels) {
             $kelases = Kelas::all()->keyBy(function ($k) {
                 return strtoupper(trim($k->nama_kelas));
             });
@@ -207,23 +224,38 @@ class SiswaController extends Controller
 
                 $nisn = trim((string) $item['nisn']);
                 $jk = strtoupper(trim($item['jenis_kelamin'] ?? 'L')) === 'P' ? 'P' : 'L';
+                $rawTanggalMasuk = trim((string) ($item['tanggal_masuk'] ?? ''));
 
-                Siswa::updateOrCreate(
+                $attributes = [
+                    'nama_lengkap' => trim($item['nama_lengkap']),
+                    'jenis_kelamin' => $jk,
+                    'id_kelas' => $kelas->id,
+                    'no_hp_ortu' => $item['no_hp_ortu'] ?? null,
+                    'nama_ortu' => $item['nama_ortu'] ?? null,
+                    'alamat' => $item['alamat'] ?? null,
+                    'status' => 'aktif',
+                ];
+
+                if ($rawTanggalMasuk !== '') {
+                    $attributes['tanggal_masuk'] = Carbon::parse($rawTanggalMasuk)->format('Y-m-d');
+                }
+
+                $importedModels[] = Siswa::updateOrCreate(
                     ['nisn' => $nisn],
-                    [
-                        'nama_lengkap' => trim($item['nama_lengkap']),
-                        'jenis_kelamin' => $jk,
-                        'id_kelas' => $kelas->id,
-                        'no_hp_ortu' => $item['no_hp_ortu'] ?? null,
-                        'nama_ortu' => $item['nama_ortu'] ?? null,
-                        'alamat' => $item['alamat'] ?? null,
-                        'status' => 'aktif',
-                    ]
+                    $attributes
                 );
 
                 $imported++;
             }
         });
+
+        foreach ($importedModels as $importedStudent) {
+            try {
+                app(SppBillingService::class)->sinkronkanTagihanUntukSantri($importedStudent);
+            } catch (\Throwable $e) {
+                Log::warning('Isolasi kegagalan sinkron SPP (import siswa): '.$e->getMessage());
+            }
+        }
 
         if ($imported > 0) {
             ActivityLog::record(

@@ -85,6 +85,10 @@ class WhatsAppController extends Controller
             $menunggakList = [];
 
             foreach ($kelas->siswa as $santri) {
+                if (SppBillingService::isPeriodeSebelumMasuk($santri, $bulan, $tahun)) {
+                    continue;
+                }
+
                 $tagihanUnpaid = TagihanSpp::where('id_siswa', $santri->id)
                     ->where('bulan', $bulan)
                     ->where('tahun', $tahun)

@@ -4,9 +4,11 @@ namespace App\Services;
 
 use App\Models\Kelas;
 use App\Models\Siswa;
+use Carbon\Carbon;
 use Exception;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class GoogleSheetSyncService
 {
@@ -255,6 +257,7 @@ class GoogleSheetSyncService
                 'nama_ortu' => isset($headerMap['nama_ortu']) ? trim((string) ($cols[$headerMap['nama_ortu']] ?? '')) : '',
                 'alamat' => isset($headerMap['alamat']) ? trim((string) ($cols[$headerMap['alamat']] ?? '')) : '',
                 'status' => isset($headerMap['status']) ? trim((string) ($cols[$headerMap['status']] ?? '')) : 'aktif',
+                'tanggal_masuk' => isset($headerMap['tanggal_masuk']) ? trim((string) ($cols[$headerMap['tanggal_masuk']] ?? '')) : '',
             ];
         }
 
@@ -307,6 +310,10 @@ class GoogleSheetSyncService
             // Status
             elseif (in_array($normalized, ['status', 'statussantri', 'keaktifan'], true)) {
                 $map['status'] = $index;
+            }
+            // Tanggal Mulai Masuk
+            elseif (in_array($normalized, ['tanggalmasuk', 'tglmasuk', 'mulaimasuk', 'tanggalmulaimasuk', 'tglmulaimasuk'], true)) {
+                $map['tanggal_masuk'] = $index;
             }
         }
 
@@ -445,12 +452,24 @@ class GoogleSheetSyncService
 
             $namaOrtu = trim((string) ($item['nama_ortu'] ?? '')) ?: null;
             $alamat = trim((string) ($item['alamat'] ?? '')) ?: null;
+            $rawTanggalMasuk = trim((string) ($item['tanggal_masuk'] ?? ''));
+            $tanggalMasuk = null;
+            if ($rawTanggalMasuk !== '') {
+                try {
+                    $tanggalMasuk = Carbon::parse($rawTanggalMasuk)->format('Y-m-d');
+                } catch (\Throwable) {
+                    $tanggalMasuk = null;
+                }
+            }
 
             // Transaksi per record agar tidak merusak record lain jika ada glitch
             try {
+                /** @var ?Siswa $syncedStudent */
+                $syncedStudent = null;
+
                 DB::transaction(function () use (
-                    $nisn, $nama, $jk, $kelas, $normalizedPhone, $namaOrtu, $alamat, $status,
-                    &$created, &$updated, $existingSiswaMap
+                    $nisn, $nama, $jk, $kelas, $normalizedPhone, $namaOrtu, $alamat, $status, $tanggalMasuk,
+                    &$created, &$updated, $existingSiswaMap, &$syncedStudent
                 ) {
                     $existing = $existingSiswaMap->get($nisn);
 
@@ -463,7 +482,9 @@ class GoogleSheetSyncService
                             'nama_ortu' => $namaOrtu ?? $existing->nama_ortu,
                             'alamat' => $alamat ?? $existing->alamat,
                             'status' => $status,
+                            'tanggal_masuk' => $tanggalMasuk ?? $existing->tanggal_masuk,
                         ]);
+                        $syncedStudent = $existing->fresh();
                         $updated++;
                     } else {
                         $newSiswa = Siswa::create([
@@ -475,11 +496,21 @@ class GoogleSheetSyncService
                             'nama_ortu' => $namaOrtu,
                             'alamat' => $alamat,
                             'status' => $status,
+                            'tanggal_masuk' => $tanggalMasuk,
                         ]);
                         $existingSiswaMap->put($nisn, $newSiswa);
+                        $syncedStudent = $newSiswa;
                         $created++;
                     }
                 });
+
+                if ($syncedStudent) {
+                    try {
+                        app(SppBillingService::class)->sinkronkanTagihanUntukSantri($syncedStudent);
+                    } catch (\Throwable $sppErr) {
+                        Log::warning('Isolasi kegagalan sinkron SPP (spreadsheet sync): '.$sppErr->getMessage());
+                    }
+                }
 
                 if (count($samplePreview) < 3) {
                     $samplePreview[] = [

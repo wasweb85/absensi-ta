@@ -70,6 +70,149 @@ class SppBillingService
     }
 
     /**
+     * Mengecek apakah periode tagihan (bulan, tahun) mendahului bulan masuk santri.
+     */
+    public static function isPeriodeSebelumMasuk(?Siswa $siswa, int $bulan, int $tahun): bool
+    {
+        if ($siswa === null || $siswa->tanggal_masuk === null) {
+            return false;
+        }
+
+        $masuk = Carbon::parse($siswa->tanggal_masuk);
+        $periodeYm = ($tahun * 100) + $bulan;
+        $masukYm = ((int) $masuk->year * 100) + (int) $masuk->month;
+
+        return $periodeYm < $masukYm;
+    }
+
+    /**
+     * Mendapatkan periode awal perhitungan tunggakan efektif untuk seorang santri
+     * (maksimum antara awal semester berjalan dengan bulan mulai masuk santri).
+     *
+     * @return array{0: int, 1: int}
+     */
+    public static function getEffectiveArrearsStart(?Siswa $siswa): array
+    {
+        [$semBulan, $semTahun] = self::getSemesterStart();
+
+        if ($siswa === null || $siswa->tanggal_masuk === null) {
+            return [$semBulan, $semTahun];
+        }
+
+        $masuk = Carbon::parse($siswa->tanggal_masuk);
+        $masukBulan = (int) $masuk->month;
+        $masukTahun = (int) $masuk->year;
+
+        if ((($masukTahun * 100) + $masukBulan) > (($semTahun * 100) + $semBulan)) {
+            return [$masukBulan, $masukTahun];
+        }
+
+        return [$semBulan, $semTahun];
+    }
+
+    /**
+     * Menyelaraskan tagihan SPP seorang santri sesuai tanggal_masuk:
+     * - Menghapus permanen tagihan unpaid tanpa riwayat pembayaran sebelum bulan masuk
+     * - Membuat tagihan aktif yang belum ada mulai bulan efektif masuk s/d periode terakhir yang sudah terbit
+     *
+     * @return array{deleted: int, created: int}
+     */
+    public function sinkronkanTagihanUntukSantri(Siswa $siswa): array
+    {
+        self::ensureSppSchemaExists();
+
+        $deletedCount = 0;
+        $createdCount = 0;
+
+        if ($siswa->tanggal_masuk !== null) {
+            $masuk = Carbon::parse($siswa->tanggal_masuk);
+            $masukBulan = (int) $masuk->month;
+            $masukTahun = (int) $masuk->year;
+
+            $preEntryBills = TagihanSpp::where('id_siswa', $siswa->id)
+                ->where('status', 'belum_lunas')
+                ->doesntHave('pembayaran')
+                ->where(function ($q) use ($masukBulan, $masukTahun) {
+                    $q->where('tahun', '<', $masukTahun)
+                        ->orWhere(function ($sq) use ($masukBulan, $masukTahun) {
+                            $sq->where('tahun', $masukTahun)
+                                ->where('bulan', '<', $masukBulan);
+                        });
+                })
+                ->get();
+
+            foreach ($preEntryBills as $bill) {
+                $bill->forceDelete();
+                $deletedCount++;
+            }
+        }
+
+        if ($siswa->status === 'aktif' && TagihanSpp::exists()) {
+            $latest = TagihanSpp::orderByDesc('tahun')
+                ->orderByDesc('bulan')
+                ->first(['bulan', 'tahun']);
+
+            [$startBulan, $startTahun] = self::getEffectiveArrearsStart($siswa);
+
+            if ($latest !== null && ((($latest->tahun * 100) + (int) $latest->bulan) >= (($startTahun * 100) + $startBulan))) {
+                $siswa->loadMissing('kelas');
+                $tahunAjaran = Pengaturan::getValue('tahun_ajaran_aktif', '2026/2027');
+                $nominalKelas = (float) ($siswa->kelas?->nominal_spp ?: 0);
+
+                $existingKeys = [];
+                $existingRecords = TagihanSpp::withTrashed()
+                    ->where('id_siswa', $siswa->id)
+                    ->get(['bulan', 'tahun']);
+                foreach ($existingRecords as $rec) {
+                    $existingKeys["{$rec->bulan}_{$rec->tahun}"] = true;
+                }
+
+                $currBulan = $startBulan;
+                $currTahun = $startTahun;
+                $endYm = ((int) $latest->tahun * 100) + (int) $latest->bulan;
+                $now = Carbon::now('Asia/Jakarta')->format('Y-m-d H:i:s');
+                $toInsert = [];
+
+                while ((($currTahun * 100) + $currBulan) <= $endYm) {
+                    $key = "{$currBulan}_{$currTahun}";
+                    if (! isset($existingKeys[$key])) {
+                        $toInsert[] = [
+                            'id_siswa' => $siswa->id,
+                            'bulan' => $currBulan,
+                            'tahun' => $currTahun,
+                            'tahun_ajaran' => $tahunAjaran,
+                            'nominal_tagihan' => self::getTarifSppBulan($currBulan, $currTahun, $nominalKelas),
+                            'status' => 'belum_lunas',
+                            'jatuh_tempo' => Carbon::createFromDate($currTahun, $currBulan, 10)->format('Y-m-d'),
+                            'created_at' => $now,
+                            'updated_at' => $now,
+                        ];
+                        $createdCount++;
+                    }
+
+                    if ($currBulan === 12) {
+                        $currBulan = 1;
+                        $currTahun++;
+                    } else {
+                        $currBulan++;
+                    }
+                }
+
+                if (! empty($toInsert)) {
+                    foreach (array_chunk($toInsert, 200) as $chunk) {
+                        TagihanSpp::insert($chunk);
+                    }
+                }
+            }
+        }
+
+        return [
+            'deleted' => $deletedCount,
+            'created' => $createdCount,
+        ];
+    }
+
+    /**
      * Memastikan kolom nominal_spp, tabel tagihan_spp, dan pembayaran_spp tersedia di database
      * (self-healing untuk remote cloud database jika migrasi belum sempat dijalankan).
      */
@@ -81,6 +224,15 @@ class SppBillingService
         self::$schemaChecked = true;
 
         try {
+            if (Schema::hasTable('siswa') && ! Schema::hasColumn('siswa', 'tanggal_masuk')) {
+                try {
+                    Schema::table('siswa', function (Blueprint $table) {
+                        $table->date('tanggal_masuk')->nullable()->after('status');
+                    });
+                } catch (\Throwable) {
+                }
+            }
+
             if (Schema::hasTable('kelas') && ! Schema::hasColumn('kelas', 'nominal_spp')) {
                 Schema::table('kelas', function (Blueprint $table) {
                     $table->decimal('nominal_spp', 12, 2)->default(15000)->after('nama_kelas');
@@ -179,6 +331,12 @@ class SppBillingService
         $skipped = 0;
 
         foreach ($santriList as $santri) {
+            if (self::isPeriodeSebelumMasuk($santri, $bulan, $tahun)) {
+                $skipped++;
+
+                continue;
+            }
+
             $nominal = self::getTarifSppBulan($bulan, $tahun, (float) ($santri->kelas?->nominal_spp ?: 0));
 
             $exists = TagihanSpp::where('id_siswa', $santri->id)
@@ -268,7 +426,8 @@ class SppBillingService
             $this->sinkronkanTagihanSemester(7, 2026, $toBulan, $toTahun);
         }
 
-        [$startBulan, $startTahun] = self::getSemesterStart();
+        $siswa = Siswa::find($idSiswa);
+        [$startBulan, $startTahun] = self::getEffectiveArrearsStart($siswa);
 
         $tagihanUnpaid = TagihanSpp::with(['pembayaran' => function ($q) {
             $q->where('status_transaksi', 'valid');
@@ -935,14 +1094,25 @@ class SppBillingService
             ->sum('jumlah_bayar');
 
         // 2. Tagihan bulan ini & status lunas
-        $tagihanBulanIni = TagihanSpp::where('bulan', $bulan)->where('tahun', $tahun)->get();
+        $tagihanBulanIni = TagihanSpp::with('siswa:id,tanggal_masuk')
+            ->where('bulan', $bulan)
+            ->where('tahun', $tahun)
+            ->get()
+            ->filter(fn ($t) => ! self::isPeriodeSebelumMasuk($t->siswa, $bulan, $tahun))
+            ->values();
         $totalTagihanNominal = (float) $tagihanBulanIni->sum('nominal_tagihan');
         $totalLunasCount = $tagihanBulanIni->where('status', 'lunas')->count();
         $totalBelumLunasCount = $tagihanBulanIni->whereIn('status', ['belum_lunas', 'kurang_bayar'])->count();
 
         // 3. Total seluruh tunggakan aktif riil (hanya tagihan yang sudah berjalan s/d bulan & tahun terpilih)
         [$startBulan, $startTahun] = self::getSemesterStart();
-        $unpaidTagihanQuery = TagihanSpp::whereIn('status', ['belum_lunas', 'kurang_bayar'])
+        $unpaidTagihan = TagihanSpp::with([
+            'siswa:id,tanggal_masuk',
+            'pembayaran' => function ($q) {
+                $q->where('status_transaksi', 'valid');
+            },
+        ])
+            ->whereIn('status', ['belum_lunas', 'kurang_bayar'])
             ->where(function ($q) use ($startBulan, $startTahun, $bulan, $tahun) {
                 // Batas awal: mulai Juli 2026
                 $q->where(function ($sq) use ($startBulan, $startTahun) {
@@ -961,23 +1131,21 @@ class SppBillingService
                                 ->where('bulan', '<=', $bulan);
                         });
                 });
-            });
-
-        $unpaidTagihanIds = (clone $unpaidTagihanQuery)->pluck('id');
-        $totalNominalUnpaid = (float) (clone $unpaidTagihanQuery)->sum('nominal_tagihan');
-        $totalBayarParsial = (float) PembayaranSpp::whereIn('id_tagihan', $unpaidTagihanIds)
-            ->where('status_transaksi', 'valid')
-            ->sum('jumlah_bayar');
-        $totalTunggakanAktif = max(0, $totalNominalUnpaid - $totalBayarParsial);
-        $totalSantriMenunggakAktif = (clone $unpaidTagihanQuery)->distinct('id_siswa')->count('id_siswa');
-
-        // Santri menunggak >= 2 bulan
-        $santriMenunggakLebih2Bulan = (clone $unpaidTagihanQuery)
-            ->selectRaw('id_siswa, COUNT(*) as jml')
-            ->groupBy('id_siswa')
-            ->having('jml', '>=', 2)
+            })
             ->get()
-            ->count();
+            ->filter(fn ($t) => ! self::isPeriodeSebelumMasuk($t->siswa, (int) $t->bulan, (int) $t->tahun))
+            ->values();
+
+        $totalTunggakanAktif = 0.0;
+        $bulanPerSiswa = [];
+        foreach ($unpaidTagihan as $t) {
+            $bayarValid = (float) $t->pembayaran->sum('jumlah_bayar');
+            $sisa = max(0.0, (float) $t->nominal_tagihan - $bayarValid);
+            $totalTunggakanAktif += $sisa;
+            $bulanPerSiswa[$t->id_siswa] = ($bulanPerSiswa[$t->id_siswa] ?? 0) + 1;
+        }
+        $totalSantriMenunggakAktif = count($bulanPerSiswa);
+        $santriMenunggakLebih2Bulan = count(array_filter($bulanPerSiswa, fn (int $cnt) => $cnt >= 2));
 
         // 4. Grafik pendapatan 12 bulan di tahun terpilih (1 query efisien dengan filter range tanggal)
         $startDate = Carbon::createFromDate($tahun, 1, 1)->startOfDay();
@@ -998,19 +1166,25 @@ class SppBillingService
         }
 
         // 5. Status tagihan & lunas SPP per jilid/kelas untuk bulan & tahun berjalan
-        $kelasSppStats = TagihanSpp::join('siswa', 'siswa.id', '=', 'tagihan_spp.id_siswa')
-            ->where('tagihan_spp.bulan', $bulan)
-            ->where('tagihan_spp.tahun', $tahun)
-            ->where('siswa.status', 'aktif')
-            ->selectRaw('siswa.id_kelas, COUNT(tagihan_spp.id) as total, SUM(CASE WHEN tagihan_spp.status = "lunas" THEN 1 ELSE 0 END) as lunas')
-            ->groupBy('siswa.id_kelas')
+        $kelasSppStats = TagihanSpp::with('siswa:id,id_kelas,status,tanggal_masuk')
+            ->where('bulan', $bulan)
+            ->where('tahun', $tahun)
+            ->whereHas('siswa', function ($q) {
+                $q->where('status', 'aktif');
+            })
             ->get()
-            ->keyBy('id_kelas')
-            ->map(fn ($item) => [
-                'total' => (int) $item->total,
-                'lunas' => (int) $item->lunas,
-                'persen' => $item->total > 0 ? (int) round(($item->lunas / $item->total) * 100) : 0,
-            ]);
+            ->filter(fn ($t) => ! self::isPeriodeSebelumMasuk($t->siswa, $bulan, $tahun))
+            ->groupBy(fn ($t) => $t->siswa?->id_kelas)
+            ->map(function ($items) {
+                $total = $items->count();
+                $lunas = $items->where('status', 'lunas')->count();
+
+                return [
+                    'total' => $total,
+                    'lunas' => $lunas,
+                    'persen' => $total > 0 ? (int) round(($lunas / $total) * 100) : 0,
+                ];
+            });
 
         // 6. Transaksi pembayaran kas SPP terbaru (5 transaksi terakhir)
         $recentPayments = PembayaranSpp::with(['siswa.kelas', 'tagihan'])
@@ -1086,7 +1260,8 @@ class SppBillingService
             }
         }
 
-        $existingRecords = TagihanSpp::whereIn('id_siswa', $santriList->pluck('id'))
+        $existingRecords = TagihanSpp::withTrashed()
+            ->whereIn('id_siswa', $santriList->pluck('id'))
             ->where(function ($q) use ($periods) {
                 foreach ($periods as $p) {
                     $q->orWhere(function ($sub) use ($p) {
@@ -1109,6 +1284,10 @@ class SppBillingService
         foreach ($santriList as $santri) {
             $nominalKelas = (float) ($santri->kelas?->nominal_spp ?: 0);
             foreach ($periods as $p) {
+                if (self::isPeriodeSebelumMasuk($santri, (int) $p['bulan'], (int) $p['tahun'])) {
+                    continue;
+                }
+
                 $key = "{$santri->id}_{$p['bulan']}_{$p['tahun']}";
                 if (! isset($existingKeys[$key])) {
                     $nominal = self::getTarifSppBulan($p['bulan'], $p['tahun'], $nominalKelas);
@@ -1231,6 +1410,10 @@ class SppBillingService
             $totalSiswa = 0;
 
             foreach ($items as $t) {
+                if (self::isPeriodeSebelumMasuk($siswa, (int) $t->bulan, (int) $t->tahun)) {
+                    continue;
+                }
+
                 $totalBayarValid = (float) $t->pembayaran->sum('jumlah_bayar');
                 $sisa = max(0, (float) $t->nominal_tagihan - $totalBayarValid);
                 if ($sisa > 0) {
@@ -1260,6 +1443,7 @@ class SppBillingService
                     'id_kelas' => $siswa->id_kelas,
                     'nama_kelas' => $siswa->kelas?->nama_kelas ?: '-',
                     'no_hp_ortu' => $siswa->no_hp_ortu,
+                    'tanggal_masuk' => $siswa->tanggal_masuk?->format('Y-m-d'),
                     'total_bulan' => count($daftarBulan),
                     'daftar_bulan' => $daftarBulan,
                     'daftar_bulan_str' => "{$daftarBulanStr} {$tahunStr}",

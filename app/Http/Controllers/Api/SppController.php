@@ -508,6 +508,10 @@ class SppController extends Controller
             if ($idKelas && $isPeriodeAktif) {
                 $allSiswaKelas = Siswa::where('id_kelas', $idKelas)->where('status', 'aktif')->get();
                 foreach ($allSiswaKelas as $s) {
+                    if (SppBillingService::isPeriodeSebelumMasuk($s, $bulan, $tahun)) {
+                        continue;
+                    }
+
                     $this->billingService->ensureTagihan($s->id, $bulan, $tahun);
                 }
             }
