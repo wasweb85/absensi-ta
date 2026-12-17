@@ -77,6 +77,7 @@ Route::middleware('auth:sanctum')->group(function () {
     Route::prefix('spp')->middleware('role:admin,bendahara,sekretaris,kepala')->group(function () {
         Route::get('/dashboard', [SppController::class, 'dashboard']);
         Route::get('/rekap-tunggakan', [SppController::class, 'rekapTunggakan']);
+        Route::get('/rekap-lunas', [SppController::class, 'rekapLunas']);
         Route::get('/tagihan', [SppController::class, 'tagihanList']);
         Route::get('/santri/{id}/tunggakan', [SppController::class, 'tunggakanSantri']);
         Route::get('/riwayat', [SppController::class, 'riwayatPembayaran']);

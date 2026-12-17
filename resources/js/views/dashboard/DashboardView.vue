@@ -127,7 +127,7 @@
           </router-link>
 
           <!-- Terkumpul -->
-          <router-link to="/spp/riwayat" class="block group outline-none">
+          <router-link to="/spp/tagihan?tab=lunas" class="block group outline-none">
             <Card class="p-3.5 sm:p-4 rounded-xl border bg-card hover:border-emerald-500/40 hover:shadow-2xs transition-all h-full flex flex-col justify-between">
               <div>
                 <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
@@ -253,7 +253,7 @@
         </router-link>
 
         <!-- Card 4: Terkumpul -->
-        <router-link to="/spp/riwayat" class="block group outline-none">
+        <router-link to="/spp/tagihan?tab=lunas" class="block group outline-none">
           <Card class="p-3.5 sm:p-4 rounded-xl border bg-card hover:border-emerald-500/40 hover:shadow-2xs transition-all h-full flex flex-col justify-between">
             <div>
               <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">

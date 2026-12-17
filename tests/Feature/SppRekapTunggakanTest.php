@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Models\Kelas;
+use App\Models\PembayaranSpp;
 use App\Models\Siswa;
 use App\Models\TagihanSpp;
 use App\Models\User;
@@ -316,5 +317,99 @@ class SppRekapTunggakanTest extends TestCase
         $this->assertEquals(15000.0, $dashboard['total_tunggakan_aktif']);
         $this->assertEquals(1, $dashboard['santri_belum_lunas']);
         $this->assertEquals(1, $dashboard['santri_belum_lunas_bulan_ini']);
+    }
+
+    public function test_rekap_lunas_api_supports_month_and_next_year_filter_and_excludes_inactive_santri(): void
+    {
+        Sanctum::actingAs($this->admin);
+
+        // Siswa 1 sudah bayar Desember 2026 + rapel sampai Maret 2027
+        $tagDes = TagihanSpp::create([
+            'id_siswa' => $this->siswa1->id,
+            'bulan' => 12,
+            'tahun' => 2026,
+            'tahun_ajaran' => '2026/2027',
+            'nominal_tagihan' => 15000,
+            'status' => 'lunas',
+        ]);
+        PembayaranSpp::create([
+            'id_tagihan' => $tagDes->id,
+            'id_siswa' => $this->siswa1->id,
+            'nomor_kuitansi' => 'KW-202612-0001',
+            'tanggal_bayar' => '2026-12-05 09:00:00',
+            'jumlah_bayar' => 15000,
+            'metode_pembayaran' => 'Transfer',
+            'id_petugas' => $this->admin->id,
+            'status_transaksi' => 'valid',
+        ]);
+
+        foreach ([1, 2, 3] as $bln2027) {
+            $tg = TagihanSpp::create([
+                'id_siswa' => $this->siswa1->id,
+                'bulan' => $bln2027,
+                'tahun' => 2027,
+                'tahun_ajaran' => '2026/2027',
+                'nominal_tagihan' => 15000,
+                'status' => 'lunas',
+            ]);
+            PembayaranSpp::create([
+                'id_tagihan' => $tg->id,
+                'id_siswa' => $this->siswa1->id,
+                'nomor_kuitansi' => "KW-202612-0002-{$bln2027}",
+                'tanggal_bayar' => '2026-12-05 09:05:00',
+                'jumlah_bayar' => 15000,
+                'metode_pembayaran' => 'Transfer',
+                'id_petugas' => $this->admin->id,
+                'status_transaksi' => 'valid',
+            ]);
+        }
+
+        // Siswa 2 hanya belum lunas Desember 2026 (tidak boleh muncul di rekap lunas)
+        TagihanSpp::create([
+            'id_siswa' => $this->siswa2->id,
+            'bulan' => 12,
+            'tahun' => 2026,
+            'tahun_ajaran' => '2026/2027',
+            'nominal_tagihan' => 15000,
+            'status' => 'belum_lunas',
+        ]);
+
+        // Santri nonaktif yang pernah lunas Desember 2026 tidak boleh muncul di rekap lunas santri aktif
+        $santriNonaktif = Siswa::create([
+            'nisn' => '1099',
+            'nama_lengkap' => 'Santri Nonaktif Lunas',
+            'jenis_kelamin' => 'L',
+            'id_kelas' => $this->kelas->id,
+            'status' => 'nonaktif',
+        ]);
+        TagihanSpp::create([
+            'id_siswa' => $santriNonaktif->id,
+            'bulan' => 12,
+            'tahun' => 2026,
+            'tahun_ajaran' => '2026/2027',
+            'nominal_tagihan' => 15000,
+            'status' => 'lunas',
+        ]);
+
+        // 1. Cek rekap lunas Desember 2026
+        $resDes = $this->getJson('/api/spp/rekap-lunas?bulan=12&tahun=2026')
+            ->assertOk();
+
+        $this->assertSame(1, $resDes->json('data.summary.total_santri_lunas'));
+        $this->assertEquals(15000.0, (float) $resDes->json('data.summary.total_nominal_lunas'));
+        $this->assertSame('Maret 2027', $resDes->json('data.santri.0.lunas_sampai_label'));
+        $this->assertTrue((bool) $resDes->json('data.santri.0.bayar_tahun_berikutnya'));
+        $this->assertSame('KW-202612-0001', $resDes->json('data.santri.0.pembayaran_terakhir.nomor_kuitansi'));
+
+        // 2. Cek rekap lunas tahun berikutnya (2027, semua bulan)
+        $res2027 = $this->getJson('/api/spp/rekap-lunas?tahun=2027')
+            ->assertOk();
+
+        $this->assertSame(1, $res2027->json('data.summary.total_santri_lunas'));
+        $this->assertSame(3, $res2027->json('data.summary.total_bulan_lunas'));
+        $this->assertEquals(45000.0, (float) $res2027->json('data.summary.total_nominal_lunas'));
+        $this->assertSame('Semua Bulan', $res2027->json('data.summary.nama_bulan'));
+        $this->assertContains(2027, $res2027->json('data.summary.available_years'));
+        $this->assertEquals(['Januari', 'Februari', 'Maret'], array_column($res2027->json('data.santri.0.daftar_bulan'), 'nama_bulan'));
     }
 }

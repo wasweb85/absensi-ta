@@ -63,6 +63,25 @@ class SppController extends Controller
     }
 
     /**
+     * Rekapitulasi daftar santri aktif yang sudah melunasi SPP pada tahun/bulan terpilih
+     */
+    public function rekapLunas(Request $request): JsonResponse
+    {
+        $idKelas = $request->input('id_kelas') ? (int) $request->input('id_kelas') : null;
+        $bulan = $request->filled('bulan') ? (int) $request->input('bulan') : null;
+        $tahun = (int) $request->input('tahun', Carbon::now('Asia/Jakarta')->year);
+        $search = $request->input('search');
+
+        $data = $this->billingService->getRekapLunasSantri($idKelas, $bulan, $tahun, $search);
+
+        return response()->json([
+            'success' => true,
+            'data' => $data,
+            'nama_bendahara' => User::getNamaBendahara(),
+        ]);
+    }
+
+    /**
      * Daftar tagihan SPP dengan filter
      */
     public function tagihanList(Request $request): JsonResponse

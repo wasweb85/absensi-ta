@@ -17,8 +17,53 @@
       </router-link>
     </div>
 
-    <!-- 2 Summary Cards: Ultra Responsif pada Mobile & Desktop -->
-    <div class="grid grid-cols-2 gap-2 sm:gap-3 print:hidden">
+    <!-- Navigation Tabs: Menunggak & Sudah Lunas -->
+    <div class="flex items-center border-b border-border gap-1 sm:gap-2 print:hidden">
+      <button
+        type="button"
+        @click="switchTab('tunggakan')"
+        :class="[
+          activeTab === 'tunggakan'
+            ? 'border-rose-600 text-rose-600 dark:text-rose-400 font-bold border-b-2'
+            : 'text-muted-foreground hover:text-foreground font-medium'
+        ]"
+        class="pb-2.5 px-3 text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
+      >
+        <Users class="size-3.5 sm:size-4" />
+        <span>Menunggak</span>
+        <Badge
+          v-if="rekapSummary.total_santri_menunggak > 0"
+          variant="secondary"
+          class="text-[10px] px-1.5 py-0 h-4 bg-rose-500/10 text-rose-600 dark:text-rose-400"
+        >
+          {{ rekapSummary.total_santri_menunggak }}
+        </Badge>
+      </button>
+
+      <button
+        type="button"
+        @click="switchTab('lunas')"
+        :class="[
+          activeTab === 'lunas'
+            ? 'border-emerald-600 text-emerald-600 dark:text-emerald-400 font-bold border-b-2'
+            : 'text-muted-foreground hover:text-foreground font-medium'
+        ]"
+        class="pb-2.5 px-3 text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
+      >
+        <CheckCircle2 class="size-3.5 sm:size-4" />
+        <span>Sudah Lunas</span>
+        <Badge
+          v-if="lunasSummary.total_santri_lunas > 0"
+          variant="secondary"
+          class="text-[10px] px-1.5 py-0 h-4 bg-emerald-500/10 text-emerald-600 dark:text-emerald-400"
+        >
+          {{ lunasSummary.total_santri_lunas }}
+        </Badge>
+      </button>
+    </div>
+
+    <!-- 2 Summary Cards: Menunggak -->
+    <div v-if="activeTab === 'tunggakan'" class="grid grid-cols-2 gap-2 sm:gap-3 print:hidden">
       <!-- Card 1: Total Santri Menunggak -->
       <Card class="p-3 sm:p-4 rounded-xl border border-border bg-card shadow-xs">
         <div class="flex items-center justify-between gap-1.5 mb-1 sm:mb-1.5">
@@ -56,8 +101,45 @@
       </Card>
     </div>
 
-    <!-- Kontainer Tunggal Terpadu Rekap Santri Menunggak (Filter & Tabel Menyatu Sesuai Model Data Santri) -->
-    <Card class="overflow-hidden py-0 gap-0">
+    <!-- 2 Summary Cards: Sudah Lunas -->
+    <div v-else class="grid grid-cols-2 gap-2 sm:gap-3 print:hidden">
+      <Card class="p-3 sm:p-4 rounded-xl border border-border bg-card shadow-xs">
+        <div class="flex items-center justify-between gap-1.5 mb-1 sm:mb-1.5">
+          <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
+            Santri Lunas
+          </span>
+          <div class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <CheckCircle2 class="size-3.5 sm:size-4" />
+          </div>
+        </div>
+        <div class="text-base sm:text-xl font-extrabold text-emerald-600 dark:text-emerald-400 tracking-tight">
+          {{ lunasSummary.total_santri_lunas }} <span class="text-xs font-semibold">Santri</span>
+        </div>
+        <p class="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">
+          dari {{ lunasSummary.total_santri_aktif }} santri aktif
+        </p>
+      </Card>
+
+      <Card class="p-3 sm:p-4 rounded-xl border border-border bg-card shadow-xs">
+        <div class="flex items-center justify-between gap-1.5 mb-1 sm:mb-1.5">
+          <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground truncate">
+            Total SPP Lunas
+          </span>
+          <div class="w-6 h-6 sm:w-7 sm:h-7 rounded-lg bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 flex items-center justify-center shrink-0">
+            <Wallet class="size-3.5 sm:size-4" />
+          </div>
+        </div>
+        <div class="text-base sm:text-xl font-extrabold text-foreground tracking-tight truncate">
+          Rp {{ formatRupiah(lunasSummary.total_nominal_lunas) }}
+        </div>
+        <p class="text-[10px] sm:text-[11px] text-muted-foreground mt-0.5 truncate">
+          {{ lunasSummary.nama_bulan }} {{ lunasSummary.tahun }} &bull; {{ lunasSummary.total_bulan_lunas }} bln
+        </p>
+      </Card>
+    </div>
+
+    <!-- TAB 1: Kontainer Tunggal Terpadu Rekap Santri Menunggak -->
+    <Card v-if="activeTab === 'tunggakan'" class="overflow-hidden py-0 gap-0">
         <!-- Toolbar Atas di Dalam Kontainer Card -->
         <div class="p-2.5 sm:p-3.5 border-b border-border bg-card space-y-2 sm:space-y-2.5">
           <!-- Baris 1: Filter Jilid & Batas Cut-Off Sejajar di Mobile & Desktop -->
@@ -98,7 +180,7 @@
                 class="w-full sm:w-24 h-8 sm:h-9 rounded-lg border border-input bg-background px-2 sm:px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer font-medium"
                 title="Tahun Cut-Off"
               >
-                <option v-for="y in [2024, 2025, 2026, 2027]" :key="y" :value="y">{{ y }}</option>
+                <option v-for="y in tahunOptions" :key="y" :value="y">{{ y }}</option>
               </select>
             </div>
           </div>
@@ -282,6 +364,194 @@
           </Table>
         </div>
       </Card>
+
+    <!-- TAB 2: Kontainer Tunggal Terpadu Rekap Santri Sudah Lunas -->
+    <Card v-else class="overflow-hidden py-0 gap-0">
+      <!-- Toolbar Filter Tab Sudah Lunas -->
+      <div class="p-2.5 sm:p-3.5 border-b border-border bg-card space-y-2 sm:space-y-2.5">
+        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2">
+          <!-- Filter Jilid -->
+          <div class="flex items-center gap-1.5 flex-1">
+            <select
+              id="filterKelasLunas"
+              v-model="lunasKelasId"
+              class="w-full sm:w-auto h-8 sm:h-9 rounded-lg border border-input bg-background px-2.5 sm:px-3 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer min-w-[130px]"
+              title="Filter Jilid"
+              @change="loadRekapLunas"
+            >
+              <option value="">Semua Jilid</option>
+              <option v-for="k in kelasList" :key="k.id" :value="k.id">
+                {{ getCleanNamaKelas(k.nama_kelas) }}
+              </option>
+            </select>
+          </div>
+
+          <!-- Filter Bulan & Tahun (Termasuk Tahun Berikutnya) -->
+          <div class="grid grid-cols-2 sm:flex sm:items-center gap-1.5 shrink-0">
+            <div class="flex items-center gap-1">
+              <span class="text-xs text-muted-foreground hidden sm:inline whitespace-nowrap">Periode:</span>
+              <select
+                v-model="lunasBulan"
+                @change="loadRekapLunas"
+                class="w-full sm:w-auto h-8 sm:h-9 rounded-lg border border-input bg-background px-2 sm:px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer font-medium"
+                title="Filter Bulan Lunas"
+              >
+                <option value="">Semua Bulan</option>
+                <option v-for="(nama, num) in bulanList" :key="num" :value="Number(num)">{{ nama }}</option>
+              </select>
+            </div>
+
+            <select
+              v-model.number="lunasTahun"
+              @change="onLunasTahunChange"
+              class="w-full sm:w-24 h-8 sm:h-9 rounded-lg border border-input bg-background px-2 sm:px-2.5 text-xs text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring cursor-pointer font-medium"
+              title="Pilih Tahun"
+            >
+              <option v-for="y in tahunOptions" :key="y" :value="y">{{ y }}</option>
+            </select>
+          </div>
+        </div>
+
+        <!-- Baris 2: Pencarian Nama Santri / NISN -->
+        <div class="relative w-full">
+          <Search class="size-3.5 absolute left-3 top-1/2 -translate-y-1/2 text-muted-foreground pointer-events-none" />
+          <Input
+            id="searchLunas"
+            v-model="lunasSearch"
+            type="text"
+            placeholder="Cari nama santri atau NISN..."
+            class="h-8 sm:h-9 pl-9 pr-7 text-xs bg-background w-full"
+            @input="onLunasSearch"
+          />
+          <button
+            v-if="lunasSearch"
+            type="button"
+            @click="lunasSearch = ''; onLunasSearch()"
+            class="absolute inset-y-0 right-0 pr-2.5 flex items-center text-muted-foreground hover:text-foreground text-sm"
+            title="Hapus Pencarian"
+          >
+            &times;
+          </button>
+        </div>
+      </div>
+
+      <!-- Tabel Rekap Santri Sudah Lunas -->
+      <div class="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow class="bg-muted/30">
+              <TableHead class="w-12 text-center text-[10px] uppercase font-semibold">No</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold">Santri</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold">Jilid</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold text-center whitespace-nowrap">Lunas s/d</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold">Bulan Lunas ({{ lunasTahun }})</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold text-right whitespace-nowrap">Total Lunas</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold whitespace-nowrap">Bayar Terakhir</TableHead>
+              <TableHead class="text-[10px] uppercase font-semibold text-center whitespace-nowrap">Kuitansi</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            <TableRow v-if="isLoadingLunas">
+              <TableCell colspan="8" class="h-36 text-center text-muted-foreground text-xs">
+                <div class="flex flex-col items-center justify-center gap-2">
+                  <LoaderCircle class="size-6 animate-spin text-emerald-600" />
+                  <span>Memuat daftar santri yang sudah lunas...</span>
+                </div>
+              </TableCell>
+            </TableRow>
+
+            <TableRow v-else-if="lunasSantriList.length === 0">
+              <TableCell colspan="8" class="h-36 text-center text-muted-foreground text-xs">
+                <div class="flex flex-col items-center justify-center gap-1.5 py-4">
+                  <CheckCircle2 class="size-6 text-muted-foreground/50" />
+                  <p class="font-medium text-foreground">Belum ada santri lunas pada periode {{ lunasSummary.nama_bulan }} {{ lunasTahun }}.</p>
+                  <p class="text-[11px] text-muted-foreground">
+                    Coba pilih opsi "Semua Bulan" atau ubah pilihan tahun untuk melihat santri yang sudah melunasi SPP.
+                  </p>
+                </div>
+              </TableCell>
+            </TableRow>
+
+            <TableRow
+              v-else
+              v-for="(s, idx) in lunasSantriList"
+              :key="s.id_siswa"
+              class="transition-colors hover:bg-muted/40"
+            >
+              <TableCell class="text-center font-mono text-xs text-muted-foreground">{{ idx + 1 }}</TableCell>
+
+              <TableCell class="min-w-[140px] sm:min-w-[180px] max-w-[220px]">
+                <div class="font-medium text-foreground whitespace-normal break-words leading-tight">
+                  {{ s.nama_lengkap }}
+                </div>
+                <div class="text-muted-foreground font-mono text-[11px] mt-0.5 truncate">
+                  NISN: {{ s.nisn }}
+                </div>
+              </TableCell>
+
+              <TableCell class="whitespace-nowrap">
+                <Badge variant="outline" class="font-medium text-[11px]">
+                  {{ getCleanNamaKelas(s.nama_kelas) }}
+                </Badge>
+              </TableCell>
+
+              <TableCell class="text-center whitespace-nowrap">
+                <Badge
+                  variant="secondary"
+                  :class="s.bayar_tahun_berikutnya
+                    ? 'bg-emerald-600 text-white hover:bg-emerald-600'
+                    : 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-300'"
+                  class="font-semibold text-[11px]"
+                >
+                  {{ s.lunas_sampai_label }}
+                </Badge>
+              </TableCell>
+
+              <TableCell class="max-w-xs">
+                <div class="flex flex-wrap gap-1">
+                  <span
+                    v-for="b in s.daftar_bulan"
+                    :key="b.id_tagihan"
+                    class="px-1.5 py-0.5 rounded text-[10px] font-mono bg-emerald-500/10 text-emerald-700 dark:text-emerald-300 border border-emerald-500/20"
+                  >
+                    {{ b.nama_bulan }}
+                  </span>
+                </div>
+              </TableCell>
+
+              <TableCell class="text-right font-mono font-bold text-emerald-600 dark:text-emerald-400 text-sm whitespace-nowrap">
+                Rp {{ formatRupiah(s.total_nominal) }}
+              </TableCell>
+
+              <TableCell class="text-xs whitespace-nowrap">
+                <template v-if="s.pembayaran_terakhir">
+                  <div class="font-medium text-foreground">{{ s.pembayaran_terakhir.tanggal_bayar }}</div>
+                  <div class="text-[10px] text-muted-foreground">{{ s.pembayaran_terakhir.metode }}</div>
+                </template>
+                <span v-else class="text-muted-foreground">-</span>
+              </TableCell>
+
+              <TableCell class="text-center whitespace-nowrap">
+                <Button
+                  v-if="s.pembayaran_terakhir?.id_pembayaran"
+                  variant="outline"
+                  size="sm"
+                  class="h-7 px-2.5 text-xs text-emerald-700 dark:text-emerald-300 hover:bg-emerald-50 dark:hover:bg-emerald-950/40 gap-1 cursor-pointer"
+                  title="Lihat & Cetak Kuitansi"
+                  :disabled="loadingKuitansiId === s.pembayaran_terakhir.id_pembayaran"
+                  @click="openLunasKuitansiModal(s)"
+                >
+                  <LoaderCircle v-if="loadingKuitansiId === s.pembayaran_terakhir.id_pembayaran" class="size-3.5 animate-spin" />
+                  <ReceiptText v-else class="size-3.5" />
+                  <span>Kuitansi</span>
+                </Button>
+                <span v-else class="text-[11px] text-muted-foreground">-</span>
+              </TableCell>
+            </TableRow>
+          </TableBody>
+        </Table>
+      </div>
+    </Card>
 
     <!-- Modal Pop-up Japri WhatsApp Santri Menunggak -->
     <div
@@ -949,8 +1219,8 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted } from 'vue';
-import { useRoute } from 'vue-router';
+import { ref, computed, onMounted, watch } from 'vue';
+import { useRoute, useRouter } from 'vue-router';
 import api from '../../services/api';
 import { useToast } from '../../composables/useToast';
 import { useAuth } from '../../composables/useAuth';
@@ -974,11 +1244,16 @@ import {
   Printer,
   Send,
   Eye,
+  ReceiptText,
 } from '@lucide/vue';
 
 const route = useRoute();
+const router = useRouter();
 const toast = useToast();
 const { canManageSpp, isKepala } = useAuth();
+
+const currentYear = new Date().getFullYear();
+const activeTab = ref(route.query.tab === 'lunas' ? 'lunas' : 'tunggakan');
 
 // Data Rekap Santri Menunggak
 const kelasList = ref([]);
@@ -987,8 +1262,39 @@ const rekapSantriList = ref([]);
 const rekapSearch = ref('');
 const rekapKelasId = ref('');
 const rekapCutOffBulan = ref(new Date().getMonth() + 1);
-const rekapCutOffTahun = ref(new Date().getFullYear());
+const rekapCutOffTahun = ref(currentYear);
 let rekapSearchTimer = null;
+
+// Data Rekap Santri Sudah Lunas
+const isLoadingLunas = ref(false);
+const lunasSantriList = ref([]);
+const lunasSearch = ref('');
+const lunasKelasId = ref('');
+const lunasBulan = ref(new Date().getMonth() + 1);
+const lunasTahun = ref(currentYear);
+const loadingKuitansiId = ref(null);
+let lunasSearchTimer = null;
+
+const lunasSummary = ref({
+  total_santri_lunas: 0,
+  total_nominal_lunas: 0,
+  total_bulan_lunas: 0,
+  total_santri_aktif: 0,
+  bulan: new Date().getMonth() + 1,
+  tahun: currentYear,
+  nama_bulan: '',
+  available_years: [],
+});
+
+const tahunOptions = computed(() => {
+  const fromApi = Array.isArray(lunasSummary.value.available_years) ? lunasSummary.value.available_years : [];
+  const maxYear = Math.max(currentYear + 2, 2028, ...fromApi);
+  const years = [];
+  for (let y = 2024; y <= maxYear; y++) {
+    years.push(y);
+  }
+  return years;
+});
 
 const rekapSummary = ref({
   total_santri_menunggak: 0,
@@ -1086,6 +1392,96 @@ function onRekapSearch() {
     loadRekapTunggakan();
   }, 350);
 }
+
+const loadRekapLunas = async () => {
+  isLoadingLunas.value = true;
+  try {
+    const res = await api.get('/spp/rekap-lunas', {
+      params: {
+        bulan: lunasBulan.value !== '' && lunasBulan.value !== null ? lunasBulan.value : undefined,
+        tahun: lunasTahun.value,
+        id_kelas: lunasKelasId.value || undefined,
+        search: lunasSearch.value || undefined,
+      },
+    });
+
+    if (res.data.success) {
+      lunasSantriList.value = res.data.data.santri || [];
+      lunasSummary.value = res.data.data.summary || lunasSummary.value;
+    }
+  } catch (err) {
+    toast.error('Gagal memuat daftar santri yang sudah lunas.');
+  } finally {
+    isLoadingLunas.value = false;
+  }
+};
+
+function onLunasSearch() {
+  clearTimeout(lunasSearchTimer);
+  lunasSearchTimer = setTimeout(() => {
+    loadRekapLunas();
+  }, 350);
+}
+
+const onLunasTahunChange = () => {
+  // Saat pindah ke tahun berikutnya, tampilkan Semua Bulan agar santri yang bayar di muka langsung terlihat
+  if (Number(lunasTahun.value) > currentYear && lunasBulan.value !== '') {
+    lunasBulan.value = '';
+  }
+  loadRekapLunas();
+};
+
+const switchTab = (tab) => {
+  activeTab.value = tab;
+  router.replace({ query: { ...route.query, tab: tab === 'lunas' ? 'lunas' : undefined } });
+  if (tab === 'lunas') {
+    loadRekapLunas();
+  } else {
+    loadRekapTunggakan();
+  }
+};
+
+const openLunasKuitansiModal = async (santri) => {
+  const idPembayaran = santri?.pembayaran_terakhir?.id_pembayaran;
+  if (!idPembayaran) return;
+
+  loadingKuitansiId.value = idPembayaran;
+  try {
+    const res = await api.get('/spp/kuitansi-detail', {
+      params: { id_pembayaran: idPembayaran },
+    });
+    if (res.data.success && res.data.data) {
+      selectedBayarSantri.value = {
+        id_siswa: santri.id_siswa,
+        nama_lengkap: santri.nama_lengkap,
+        nisn: santri.nisn,
+        nama_kelas: santri.nama_kelas,
+        no_hp_ortu: santri.no_hp_ortu || '',
+      };
+      bayarSuccessResult.value = res.data.data;
+      showBayarModal.value = true;
+    }
+  } catch (err) {
+    toast.error('Gagal memuat detail kuitansi pembayaran.');
+  } finally {
+    loadingKuitansiId.value = null;
+  }
+};
+
+watch(
+  () => route.query.tab,
+  (newTab) => {
+    const target = newTab === 'lunas' ? 'lunas' : 'tunggakan';
+    if (activeTab.value !== target) {
+      activeTab.value = target;
+      if (target === 'lunas') {
+        loadRekapLunas();
+      } else {
+        loadRekapTunggakan();
+      }
+    }
+  }
+);
 
 // State Modal Pop-up Pembayaran SPP Multi-Bulan
 const showBayarModal = ref(false);
@@ -1256,7 +1652,7 @@ const submitBayarMulti = async () => {
       toast.success(res.data.message || 'Pembayaran SPP berhasil dicatat!');
       bayarSuccessResult.value = res.data.kuitansi;
       try {
-        await loadRekapTunggakan();
+        await Promise.all([loadRekapTunggakan(), loadRekapLunas()]);
       } catch (reloadErr) {
         // Abaikan jika reload rekap gagal sesaat
       }
@@ -1393,7 +1789,7 @@ onMounted(async () => {
   loadKelas();
   // Otomatis sinkronkan dengan tahun ajaran aktif secara silent
   await syncTahunAjaranOtomatis();
-  loadRekapTunggakan();
+  await Promise.all([loadRekapTunggakan(), loadRekapLunas()]);
 
   try {
     const pub = await api.get('/pengaturan/public');

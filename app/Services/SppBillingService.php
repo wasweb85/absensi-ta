@@ -1482,4 +1482,187 @@ class SppBillingService
             'santri' => $rekapList,
         ];
     }
+
+    /**
+     * Rekap daftar santri aktif yang sudah melunasi SPP pada tahun/bulan tertentu,
+     * termasuk informasi batas bulan lunas terjauh (bisa lintas tahun berikutnya).
+     *
+     * @return array{summary: array<string, mixed>, santri: array<int, array<string, mixed>>}
+     */
+    public function getRekapLunasSantri(
+        ?int $idKelas = null,
+        ?int $bulan = null,
+        ?int $tahun = null,
+        ?string $search = null
+    ): array {
+        self::ensureSppSchemaExists();
+
+        $now = Carbon::now('Asia/Jakarta');
+        $tahun = $tahun ?: (int) $now->year;
+        $bulan = ($bulan !== null && $bulan >= 1 && $bulan <= 12) ? $bulan : null;
+
+        $totalSantriAktifQuery = Siswa::where('status', 'aktif');
+        if ($idKelas) {
+            $totalSantriAktifQuery->where('id_kelas', $idKelas);
+        }
+        $totalSantriAktif = $totalSantriAktifQuery->count();
+
+        $query = TagihanSpp::with([
+            'siswa.kelas',
+            'pembayaran' => function ($q) {
+                $q->where('status_transaksi', 'valid')
+                    ->orderByDesc('tanggal_bayar')
+                    ->orderByDesc('id');
+            },
+        ])
+            ->where('status', 'lunas')
+            ->where('tahun', $tahun)
+            ->when($bulan !== null, fn ($q) => $q->where('bulan', $bulan))
+            ->whereHas('siswa', function ($q) use ($idKelas, $search) {
+                $q->where('status', 'aktif');
+                if ($idKelas) {
+                    $q->where('id_kelas', $idKelas);
+                }
+                if (! empty($search)) {
+                    $q->where(function ($sq) use ($search) {
+                        $sq->where('nama_lengkap', 'like', "%{$search}%")
+                            ->orWhere('nisn', 'like', "%{$search}%");
+                    });
+                }
+            })
+            ->orderBy('tahun', 'asc')
+            ->orderBy('bulan', 'asc');
+
+        $lunasTagihanList = $query->get();
+        $grouped = $lunasTagihanList->groupBy('id_siswa');
+
+        // Ambil periode lunas terjauh lintas tahun untuk setiap santri dalam hasil
+        $siswaIds = $grouped->keys()->all();
+        $furthestLunasBySiswa = [];
+        if (! empty($siswaIds)) {
+            $allLunasPeriods = TagihanSpp::whereIn('id_siswa', $siswaIds)
+                ->where('status', 'lunas')
+                ->orderByDesc('tahun')
+                ->orderByDesc('bulan')
+                ->get(['id_siswa', 'bulan', 'tahun']);
+
+            foreach ($allLunasPeriods as $periodRow) {
+                if (! isset($furthestLunasBySiswa[$periodRow->id_siswa])) {
+                    $namaBln = self::NAMA_BULAN[(int) $periodRow->bulan] ?? "Bln {$periodRow->bulan}";
+                    $furthestLunasBySiswa[$periodRow->id_siswa] = [
+                        'bulan' => (int) $periodRow->bulan,
+                        'tahun' => (int) $periodRow->tahun,
+                        'ym' => ((int) $periodRow->tahun * 100) + (int) $periodRow->bulan,
+                        'label' => "{$namaBln} {$periodRow->tahun}",
+                    ];
+                }
+            }
+        }
+
+        $rekapList = [];
+        $totalNominalSemua = 0.0;
+        $totalBulanSemua = 0;
+
+        foreach ($grouped as $idSiswa => $items) {
+            $siswa = $items->first()?->siswa;
+            if (! $siswa) {
+                continue;
+            }
+
+            $daftarBulan = [];
+            $totalNominalSiswa = 0.0;
+            $latestPayment = null;
+
+            foreach ($items as $t) {
+                $nominal = (float) $t->nominal_tagihan;
+                $totalNominalSiswa += $nominal;
+                $namaBln = self::NAMA_BULAN[(int) $t->bulan] ?? "Bln {$t->bulan}";
+                $firstValidPayment = $t->pembayaran->first();
+
+                if ($firstValidPayment) {
+                    if (
+                        $latestPayment === null
+                        || ($firstValidPayment->tanggal_bayar && $latestPayment->tanggal_bayar && $firstValidPayment->tanggal_bayar->gt($latestPayment->tanggal_bayar))
+                        || ($firstValidPayment->id > $latestPayment->id)
+                    ) {
+                        $latestPayment = $firstValidPayment;
+                    }
+                }
+
+                $daftarBulan[] = [
+                    'id_tagihan' => $t->id,
+                    'bulan' => (int) $t->bulan,
+                    'tahun' => (int) $t->tahun,
+                    'nama_bulan' => $namaBln,
+                    'label' => "{$namaBln} {$t->tahun}",
+                    'nominal_tagihan' => $nominal,
+                    'id_pembayaran' => $firstValidPayment?->id,
+                    'nomor_kuitansi' => $firstValidPayment?->nomor_kuitansi,
+                ];
+            }
+
+            $totalNominalSemua += $totalNominalSiswa;
+            $totalBulanSemua += count($daftarBulan);
+
+            $furthest = $furthestLunasBySiswa[$siswa->id] ?? [
+                'bulan' => $daftarBulan[count($daftarBulan) - 1]['bulan'],
+                'tahun' => $daftarBulan[count($daftarBulan) - 1]['tahun'],
+                'ym' => ($daftarBulan[count($daftarBulan) - 1]['tahun'] * 100) + $daftarBulan[count($daftarBulan) - 1]['bulan'],
+                'label' => $daftarBulan[count($daftarBulan) - 1]['label'],
+            ];
+
+            $rekapList[] = [
+                'id_siswa' => $siswa->id,
+                'nama_lengkap' => $siswa->nama_lengkap,
+                'nisn' => $siswa->nisn,
+                'id_kelas' => $siswa->id_kelas,
+                'nama_kelas' => $siswa->kelas?->nama_kelas ?: '-',
+                'no_hp_ortu' => $siswa->no_hp_ortu,
+                'total_bulan' => count($daftarBulan),
+                'total_nominal' => $totalNominalSiswa,
+                'daftar_bulan' => $daftarBulan,
+                'lunas_sampai_bulan' => $furthest['bulan'],
+                'lunas_sampai_tahun' => $furthest['tahun'],
+                'lunas_sampai_label' => $furthest['label'],
+                'lunas_sampai_ym' => $furthest['ym'],
+                'bayar_tahun_berikutnya' => $furthest['tahun'] > (int) $now->year,
+                'pembayaran_terakhir' => $latestPayment ? [
+                    'id_pembayaran' => $latestPayment->id,
+                    'nomor_kuitansi' => $latestPayment->nomor_kuitansi,
+                    'tanggal_bayar' => $latestPayment->tanggal_bayar?->format('d/m/Y H:i'),
+                    'metode' => $latestPayment->metode_pembayaran ?: 'Tunai',
+                ] : null,
+            ];
+        }
+
+        // Urutkan dari batas lunas terjauh, lalu jumlah bulan lunas terbanyak, lalu nama A-Z
+        usort($rekapList, function (array $a, array $b): int {
+            if ($b['lunas_sampai_ym'] !== $a['lunas_sampai_ym']) {
+                return $b['lunas_sampai_ym'] <=> $a['lunas_sampai_ym'];
+            }
+            if ($b['total_bulan'] !== $a['total_bulan']) {
+                return $b['total_bulan'] <=> $a['total_bulan'];
+            }
+
+            return strcmp((string) $a['nama_lengkap'], (string) $b['nama_lengkap']);
+        });
+
+        $maxPaidYear = (int) (TagihanSpp::where('status', 'lunas')->max('tahun') ?: $now->year);
+        $maxYear = max((int) $now->year + 2, $maxPaidYear, $tahun);
+        $availableYears = range(2024, $maxYear);
+
+        return [
+            'summary' => [
+                'total_santri_lunas' => count($rekapList),
+                'total_nominal_lunas' => $totalNominalSemua,
+                'total_bulan_lunas' => $totalBulanSemua,
+                'total_santri_aktif' => $totalSantriAktif,
+                'bulan' => $bulan,
+                'tahun' => $tahun,
+                'nama_bulan' => $bulan !== null ? (self::NAMA_BULAN[$bulan] ?? "Bulan {$bulan}") : 'Semua Bulan',
+                'available_years' => $availableYears,
+            ],
+            'santri' => $rekapList,
+        ];
+    }
 }
