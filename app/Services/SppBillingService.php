@@ -1093,10 +1093,13 @@ class SppBillingService
             ->whereYear('tanggal_bayar', $tahun)
             ->sum('jumlah_bayar');
 
-        // 2. Tagihan bulan ini & status lunas
+        // 2. Tagihan bulan ini & status lunas (khusus santri aktif yang tidak dihapus)
         $tagihanBulanIni = TagihanSpp::with('siswa:id,tanggal_masuk')
             ->where('bulan', $bulan)
             ->where('tahun', $tahun)
+            ->whereHas('siswa', function ($q) {
+                $q->where('status', 'aktif');
+            })
             ->get()
             ->filter(fn ($t) => ! self::isPeriodeSebelumMasuk($t->siswa, $bulan, $tahun))
             ->values();
@@ -1104,7 +1107,7 @@ class SppBillingService
         $totalLunasCount = $tagihanBulanIni->where('status', 'lunas')->count();
         $totalBelumLunasCount = $tagihanBulanIni->whereIn('status', ['belum_lunas', 'kurang_bayar'])->count();
 
-        // 3. Total seluruh tunggakan aktif riil (hanya tagihan yang sudah berjalan s/d bulan & tahun terpilih)
+        // 3. Total seluruh tunggakan aktif riil (hanya tagihan santri aktif s/d bulan & tahun terpilih)
         [$startBulan, $startTahun] = self::getSemesterStart();
         $unpaidTagihan = TagihanSpp::with([
             'siswa:id,tanggal_masuk',
@@ -1113,6 +1116,9 @@ class SppBillingService
             },
         ])
             ->whereIn('status', ['belum_lunas', 'kurang_bayar'])
+            ->whereHas('siswa', function ($q) {
+                $q->where('status', 'aktif');
+            })
             ->where(function ($q) use ($startBulan, $startTahun, $bulan, $tahun) {
                 // Batas awal: mulai Juli 2026
                 $q->where(function ($sq) use ($startBulan, $startTahun) {

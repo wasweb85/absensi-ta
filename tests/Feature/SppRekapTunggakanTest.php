@@ -276,4 +276,45 @@ class SppRekapTunggakanTest extends TestCase
         $this->assertEquals(100000, $rekapFeb['santri'][0]['total_tunggakan']);
         $this->assertEquals(['Januari', 'Februari'], array_column($rekapFeb['santri'][0]['daftar_bulan'], 'nama_bulan'));
     }
+
+    public function test_dashboard_finansial_excludes_nonaktif_and_soft_deleted_santri(): void
+    {
+        $santriNonaktif = Siswa::create([
+            'nisn' => '1003',
+            'nama_lengkap' => 'Santri Nonaktif',
+            'jenis_kelamin' => 'L',
+            'id_kelas' => $this->kelas->id,
+            'status' => 'nonaktif',
+        ]);
+
+        $santriTerhapus = Siswa::create([
+            'nisn' => '1004',
+            'nama_lengkap' => 'Santri Terhapus',
+            'jenis_kelamin' => 'P',
+            'id_kelas' => $this->kelas->id,
+            'status' => 'aktif',
+        ]);
+
+        foreach ([$this->siswa1, $santriNonaktif, $santriTerhapus] as $s) {
+            TagihanSpp::create([
+                'id_siswa' => $s->id,
+                'bulan' => 12,
+                'tahun' => 2026,
+                'tahun_ajaran' => '2026/2027',
+                'nominal_tagihan' => 15000,
+                'status' => 'belum_lunas',
+            ]);
+        }
+
+        // Soft-delete santriTerhapus (baris tagihan_spp tetap ada di DB seperti perilaku produksi)
+        $santriTerhapus->delete();
+
+        $dashboard = app(SppBillingService::class)->getDashboardFinansial(12, 2026);
+
+        // Hanya menghitung 1 santri aktif (Rp 15.000), bukan 3 santri (Rp 45.000)
+        $this->assertEquals(15000.0, $dashboard['total_tagihan_nominal']);
+        $this->assertEquals(15000.0, $dashboard['total_tunggakan_aktif']);
+        $this->assertEquals(1, $dashboard['santri_belum_lunas']);
+        $this->assertEquals(1, $dashboard['santri_belum_lunas_bulan_ini']);
+    }
 }
