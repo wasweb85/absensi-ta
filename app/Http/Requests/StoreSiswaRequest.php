@@ -2,10 +2,34 @@
 
 namespace App\Http\Requests;
 
+use App\Services\WhatsAppService;
 use Illuminate\Foundation\Http\FormRequest;
+use Illuminate\Validation\Validator;
 
 class StoreSiswaRequest extends FormRequest
 {
+    protected ?string $rawPhoneInput = null;
+
+    protected function prepareForValidation(): void
+    {
+        if ($this->has('no_hp_ortu')) {
+            $raw = $this->input('no_hp_ortu');
+            $trimmed = $raw !== null ? trim((string) $raw) : null;
+            $this->rawPhoneInput = $trimmed;
+
+            if ($trimmed === null || $trimmed === '') {
+                $this->merge(['no_hp_ortu' => null]);
+            } else {
+                $format = WhatsAppService::inspectPhoneFormat($trimmed);
+                $this->merge([
+                    'no_hp_ortu' => ($format['valid'] && $format['normalized'] !== null)
+                        ? $format['normalized']
+                        : mb_substr($trimmed, 0, 20),
+                ]);
+            }
+        }
+    }
+
     public function authorize(): bool
     {
         return in_array($this->user()?->role, ['admin', 'sekretaris', 'bendahara'], true);
@@ -22,6 +46,50 @@ class StoreSiswaRequest extends FormRequest
             'nama_ortu' => 'nullable|string|max:150',
             'alamat' => 'nullable|string',
             'status' => 'nullable|in:aktif,nonaktif,lulus,pindah',
+        ];
+    }
+
+    /**
+     * Validasi ulang format & registrasi nomor WhatsApp melalui Fonnte di sisi backend.
+     *
+     * @return array<int, callable(Validator): void>
+     */
+    public function after(): array
+    {
+        return [
+            function (Validator $validator): void {
+                if ($validator->errors()->has('no_hp_ortu')) {
+                    return;
+                }
+
+                $candidate = $this->rawPhoneInput ?? trim((string) ($this->input('no_hp_ortu') ?? ''));
+                if ($candidate === '') {
+                    return;
+                }
+
+                $format = WhatsAppService::inspectPhoneFormat($candidate);
+                if (! $format['valid'] || $format['normalized'] === null) {
+                    $validator->errors()->add('no_hp_ortu', $format['message']);
+
+                    return;
+                }
+
+                $result = app(WhatsAppService::class)->validateWhatsAppNumber($format['normalized']);
+
+                if ($result['status'] === 'registered') {
+                    return;
+                }
+
+                if ($result['status'] === 'not_registered') {
+                    $validator->errors()->add('no_hp_ortu', $result['message']);
+
+                    return;
+                }
+
+                if ($result['status'] === 'unavailable' && $result['reason'] !== 'token_missing') {
+                    $validator->errors()->add('no_hp_ortu', $result['message']);
+                }
+            },
         ];
     }
 }

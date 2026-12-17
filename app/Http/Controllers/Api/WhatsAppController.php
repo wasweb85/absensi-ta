@@ -712,21 +712,20 @@ class WhatsAppController extends Controller
     public function validateNumber(Request $request): JsonResponse
     {
         $request->validate([
-            'phone' => 'required|string',
+            'phone' => 'required|string|max:30',
         ]);
 
         $phone = (string) $request->input('phone');
-        $isRegistered = $this->waService->isNumberRegistered($phone);
+        $result = $this->waService->validateWhatsAppNumber($phone);
 
         return response()->json([
             'success' => true,
             'phone' => $phone,
-            'is_registered' => $isRegistered,
-            'message' => match ($isRegistered) {
-                true => 'Nomor terdaftar di WhatsApp.',
-                false => 'Nomor tidak terdaftar di WhatsApp.',
-                null => 'Status nomor tidak dapat dipastikan saat ini (gateway offline/timeout).',
-            },
+            'normalized_phone' => $result['normalized'],
+            'status' => $result['status'],
+            'is_registered' => $result['is_registered'],
+            'reason' => $result['reason'],
+            'message' => $result['message'],
         ]);
     }
 }

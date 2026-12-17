@@ -4,7 +4,9 @@ namespace App\Services;
 
 use App\Models\Pengaturan;
 use App\Models\WhatsAppLog;
+use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Support\Facades\Log;
 
 class WhatsAppService
 {
@@ -209,6 +211,266 @@ class WhatsAppService
     }
 
     /**
+     * Memeriksa format dan kelengkapan nomor WhatsApp Indonesia (08..., +628..., 628...)
+     * serta menormalkannya ke format 628... sebelum menghubungi API Fonnte.
+     *
+     * @return array{
+     *     valid: bool,
+     *     status: string,
+     *     normalized: ?string,
+     *     message: string
+     * }
+     */
+    public static function inspectPhoneFormat(?string $phone): array
+    {
+        $raw = trim((string) ($phone ?? ''));
+
+        if ($raw === '') {
+            return [
+                'valid' => false,
+                'status' => 'empty',
+                'normalized' => null,
+                'message' => '',
+            ];
+        }
+
+        if (! preg_match('/^\+?[0-9\s\-\(\)\.]+$/', $raw)) {
+            return [
+                'valid' => false,
+                'status' => 'invalid_format',
+                'normalized' => null,
+                'message' => 'Format nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).',
+            ];
+        }
+
+        $compact = (string) preg_replace('/[\s\-\(\)\.]+/', '', $raw);
+
+        if (str_starts_with($compact, '+')) {
+            if (in_array($compact, ['+', '+6', '+62', '+628'], true)) {
+                return [
+                    'valid' => false,
+                    'status' => 'incomplete',
+                    'normalized' => ltrim($compact, '+'),
+                    'message' => 'Nomor WhatsApp belum lengkap. Masukkan minimal 10 digit (contoh: 081234567890).',
+                ];
+            }
+
+            if (! str_starts_with($compact, '+628')) {
+                return [
+                    'valid' => false,
+                    'status' => 'invalid_format',
+                    'normalized' => null,
+                    'message' => 'Format nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).',
+                ];
+            }
+
+            $normalized = substr($compact, 1);
+        } else {
+            if (in_array($compact, ['0', '08', '6', '62', '628'], true)) {
+                return [
+                    'valid' => false,
+                    'status' => 'incomplete',
+                    'normalized' => str_starts_with($compact, '0') ? '62'.substr($compact, 1) : $compact,
+                    'message' => 'Nomor WhatsApp belum lengkap. Masukkan minimal 10 digit (contoh: 081234567890).',
+                ];
+            }
+
+            if (str_starts_with($compact, '08')) {
+                $normalized = '62'.substr($compact, 1);
+            } elseif (str_starts_with($compact, '628')) {
+                $normalized = $compact;
+            } else {
+                return [
+                    'valid' => false,
+                    'status' => 'invalid_format',
+                    'normalized' => null,
+                    'message' => 'Format nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).',
+                ];
+            }
+        }
+
+        $len = strlen($normalized);
+        if ($len < 11) {
+            return [
+                'valid' => false,
+                'status' => 'incomplete',
+                'normalized' => $normalized,
+                'message' => 'Nomor WhatsApp belum lengkap. Masukkan minimal 10 digit (contoh: 081234567890).',
+            ];
+        }
+
+        if ($len > 15) {
+            return [
+                'valid' => false,
+                'status' => 'invalid_format',
+                'normalized' => null,
+                'message' => 'Format nomor WhatsApp tidak valid (nomor terlalu panjang).',
+            ];
+        }
+
+        return [
+            'valid' => true,
+            'status' => 'valid',
+            'normalized' => $normalized,
+            'message' => '',
+        ];
+    }
+
+    /**
+     * Memvalidasi status registrasi nomor WhatsApp melalui API Fonnte /validate
+     * dengan hasil terstruktur agar membedakan nomor tidak terdaftar dan gangguan teknis API.
+     *
+     * @return array{
+     *     status: string,
+     *     normalized: ?string,
+     *     is_registered: ?bool,
+     *     reason: ?string,
+     *     message: string
+     * }
+     */
+    public function validateWhatsAppNumber(string $phone, ?string $customToken = null): array
+    {
+        $format = self::inspectPhoneFormat($phone);
+        if (! $format['valid'] || $format['normalized'] === null) {
+            return [
+                'status' => $format['status'],
+                'normalized' => $format['normalized'],
+                'is_registered' => null,
+                'reason' => $format['status'],
+                'message' => $format['message'],
+            ];
+        }
+
+        $target = $format['normalized'];
+        $token = $customToken ?: Pengaturan::getValue('fonnte_token');
+
+        if (empty($token)) {
+            return [
+                'status' => 'unavailable',
+                'normalized' => $target,
+                'is_registered' => null,
+                'reason' => 'token_missing',
+                'message' => 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.',
+            ];
+        }
+
+        try {
+            $response = Http::withoutVerifying()
+                ->connectTimeout(4)
+                ->timeout(8)
+                ->withHeaders([
+                    'Authorization' => $token,
+                ])
+                ->post('https://api.fonnte.com/validate', [
+                    'target' => $target,
+                    'countryCode' => '62',
+                ]);
+
+            if (! $response->successful()) {
+                Log::warning("Fonnte validate HTTP {$response->status()} untuk nomor {$target}.");
+
+                return [
+                    'status' => 'unavailable',
+                    'normalized' => $target,
+                    'is_registered' => null,
+                    'reason' => 'api_error',
+                    'message' => 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.',
+                ];
+            }
+
+            $json = $response->json();
+            if (! is_array($json) || empty($json['status'])) {
+                $rawReason = is_array($json)
+                    ? strtolower(trim((string) ($json['reason'] ?? $json['message'] ?? '')))
+                    : '';
+
+                $reasonCode = match (true) {
+                    str_contains($rawReason, 'disconnect') => 'device_disconnected',
+                    str_contains($rawReason, 'token') => 'invalid_token',
+                    default => 'api_error',
+                };
+
+                Log::warning(self::sanitizeSensitiveText(
+                    "Fonnte validate gagal untuk {$target} ({$reasonCode}): {$rawReason}",
+                    $token
+                ));
+
+                return [
+                    'status' => 'unavailable',
+                    'normalized' => $target,
+                    'is_registered' => null,
+                    'reason' => $reasonCode,
+                    'message' => 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.',
+                ];
+            }
+
+            $cleanTarget = (string) preg_replace('/[^0-9]/', '', $target);
+
+            $notRegistered = is_array($json['not_registered'] ?? null) ? $json['not_registered'] : [];
+            foreach ($notRegistered as $nr) {
+                $cleanNr = (string) preg_replace('/[^0-9]/', '', (string) $nr);
+                if ($cleanNr !== '' && ($cleanNr === $cleanTarget || str_ends_with($cleanTarget, $cleanNr) || str_ends_with($cleanNr, $cleanTarget))) {
+                    return [
+                        'status' => 'not_registered',
+                        'normalized' => $target,
+                        'is_registered' => false,
+                        'reason' => 'not_registered',
+                        'message' => 'Nomor ini tidak terdaftar di WhatsApp. Periksa kembali nomor wali santri.',
+                    ];
+                }
+            }
+
+            $registered = is_array($json['registered'] ?? null) ? $json['registered'] : [];
+            foreach ($registered as $r) {
+                $cleanR = (string) preg_replace('/[^0-9]/', '', (string) $r);
+                if ($cleanR !== '' && ($cleanR === $cleanTarget || str_ends_with($cleanTarget, $cleanR) || str_ends_with($cleanR, $cleanTarget))) {
+                    return [
+                        'status' => 'registered',
+                        'normalized' => $target,
+                        'is_registered' => true,
+                        'reason' => null,
+                        'message' => 'Nomor WhatsApp terdaftar.',
+                    ];
+                }
+            }
+
+            return [
+                'status' => 'unavailable',
+                'normalized' => $target,
+                'is_registered' => null,
+                'reason' => 'unknown_response',
+                'message' => 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.',
+            ];
+        } catch (ConnectionException $e) {
+            Log::warning(self::sanitizeSensitiveText(
+                "Timeout/koneksi gagal saat validasi nomor WhatsApp {$target} via Fonnte: ".$e->getMessage(),
+                $token
+            ));
+
+            return [
+                'status' => 'unavailable',
+                'normalized' => $target,
+                'is_registered' => null,
+                'reason' => 'timeout',
+                'message' => 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.',
+            ];
+        } catch (\Throwable $e) {
+            Log::warning(self::sanitizeSensitiveText(
+                "Gagal validasi nomor WhatsApp {$target} via Fonnte: ".$e->getMessage(),
+                $token
+            ));
+
+            return [
+                'status' => 'unavailable',
+                'normalized' => $target,
+                'is_registered' => null,
+                'reason' => 'api_error',
+                'message' => 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.',
+            ];
+        }
+    }
+
+    /**
      * Memeriksa apakah nomor telepon terdaftar di WhatsApp melalui API Fonnte /validate
      *
      * @return bool|null Mengembalikan true jika terdaftar, false jika terbukti tidak terdaftar, atau null jika status tidak dapat dipastikan (timeout/offline/unsupported).
@@ -220,46 +482,9 @@ class WhatsAppService
             return false;
         }
 
-        $token = $customToken ?: Pengaturan::getValue('fonnte_token');
-        if (empty($token)) {
-            return null;
-        }
+        $result = $this->validateWhatsAppNumber($target, $customToken);
 
-        try {
-            $response = Http::withoutVerifying()->timeout(8)->withHeaders([
-                'Authorization' => $token,
-            ])->post('https://api.fonnte.com/validate', [
-                'target' => $target,
-                'countryCode' => '62',
-            ]);
-
-            if ($response->successful()) {
-                $json = $response->json();
-                if (isset($json['status']) && $json['status'] == true) {
-                    $notRegistered = $json['not_registered'] ?? [];
-                    $cleanTarget = preg_replace('/[^0-9]/', '', $target);
-
-                    foreach ($notRegistered as $nr) {
-                        $cleanNr = preg_replace('/[^0-9]/', '', (string) $nr);
-                        if (! empty($cleanNr) && ($cleanNr === $cleanTarget || str_ends_with($cleanTarget, $cleanNr) || str_ends_with($cleanNr, $cleanTarget))) {
-                            return false;
-                        }
-                    }
-
-                    $registered = $json['registered'] ?? [];
-                    foreach ($registered as $r) {
-                        $cleanR = preg_replace('/[^0-9]/', '', (string) $r);
-                        if (! empty($cleanR) && ($cleanR === $cleanTarget || str_ends_with($cleanTarget, $cleanR) || str_ends_with($cleanR, $cleanTarget))) {
-                            return true;
-                        }
-                    }
-                }
-            }
-        } catch (\Throwable $e) {
-            \Log::warning("Gagal validasi nomor WhatsApp {$target} via Fonnte: ".$e->getMessage());
-        }
-
-        return null;
+        return $result['is_registered'];
     }
 
     /**

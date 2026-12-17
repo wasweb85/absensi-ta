@@ -208,7 +208,7 @@
     </Card>
 
     <!-- Dialog Form Santri (Tambah / Edit) -->
-    <Dialog :open="showFormModal" @update:open="(val) => { showFormModal = val; }">
+    <Dialog :open="showFormModal" @update:open="(val) => { showFormModal = val; if (!val) resetWaValidation(); }">
       <DialogContent class="sm:max-w-lg max-h-[90vh] overflow-y-auto">
         <DialogHeader>
           <DialogTitle class="text-base font-semibold">
@@ -303,7 +303,7 @@
             </div>
           </div>
 
-          <div class="grid grid-cols-2 gap-3">
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
             <div class="space-y-1.5">
               <Label for="formOrtu" class="text-xs font-medium">Nama Orang Tua / Wali</Label>
               <Input
@@ -316,13 +316,92 @@
             </div>
             <div class="space-y-1.5">
               <Label for="formHpOrtu" class="text-xs font-medium">No. WhatsApp Wali</Label>
-              <Input
-                id="formHpOrtu"
-                v-model="form.no_hp_ortu"
-                type="text"
-                placeholder="Cth: 081234567890"
-                class="h-9 font-mono text-xs"
-              />
+              <div class="relative">
+                <Input
+                  id="formHpOrtu"
+                  v-model="form.no_hp_ortu"
+                  type="text"
+                  inputmode="tel"
+                  placeholder="Cth: 081234567890"
+                  :class="[
+                    'h-9 font-mono text-xs pr-8 transition-colors',
+                    ['not_registered', 'invalid_format', 'incomplete'].includes(waValidationStatus)
+                      ? 'border-rose-500 focus-visible:ring-rose-500'
+                      : waValidationStatus === 'unavailable'
+                        ? 'border-amber-500 focus-visible:ring-amber-500'
+                        : waValidationStatus === 'registered'
+                          ? 'border-emerald-500/70 focus-visible:ring-emerald-500'
+                          : ''
+                  ]"
+                  @input="onPhoneInput"
+                  @blur="onPhoneBlur"
+                />
+                <div class="absolute right-2.5 top-1/2 -translate-y-1/2 pointer-events-none">
+                  <LoaderCircle
+                    v-if="waValidationStatus === 'checking'"
+                    class="size-3.5 animate-spin text-muted-foreground"
+                  />
+                  <CheckCircle2
+                    v-else-if="waValidationStatus === 'registered'"
+                    class="size-3.5 text-emerald-600 dark:text-emerald-400"
+                  />
+                  <XCircle
+                    v-else-if="['not_registered', 'invalid_format', 'incomplete'].includes(waValidationStatus)"
+                    class="size-3.5 text-rose-600 dark:text-rose-400"
+                  />
+                  <AlertTriangle
+                    v-else-if="waValidationStatus === 'unavailable'"
+                    class="size-3.5 text-amber-600 dark:text-amber-400"
+                  />
+                </div>
+              </div>
+
+              <p
+                v-if="waValidationStatus === 'checking'"
+                class="text-[11px] text-muted-foreground flex items-center gap-1.5 leading-snug"
+              >
+                <LoaderCircle class="size-3 shrink-0 animate-spin" />
+                <span>Sedang memeriksa nomor WhatsApp...</span>
+              </p>
+
+              <p
+                v-else-if="waValidationStatus === 'registered'"
+                class="text-[11px] font-medium text-emerald-600 dark:text-emerald-400 flex items-center gap-1.5 leading-snug"
+              >
+                <CheckCircle2 class="size-3.5 shrink-0" />
+                <span>Nomor WhatsApp terdaftar.</span>
+              </p>
+
+              <p
+                v-else-if="waValidationStatus === 'not_registered'"
+                class="text-[11px] font-medium text-rose-600 dark:text-rose-400 flex items-start gap-1.5 leading-snug"
+              >
+                <XCircle class="size-3.5 shrink-0 mt-0.5" />
+                <span>Nomor ini tidak terdaftar di WhatsApp. Periksa kembali nomor wali santri.</span>
+              </p>
+
+              <p
+                v-else-if="waValidationStatus === 'invalid_format' || waValidationStatus === 'incomplete'"
+                class="text-[11px] font-medium text-rose-600 dark:text-rose-400 flex items-start gap-1.5 leading-snug"
+              >
+                <XCircle class="size-3.5 shrink-0 mt-0.5" />
+                <span>{{ waValidationMessage }}</span>
+              </p>
+
+              <div v-else-if="waValidationStatus === 'unavailable'" class="space-y-1">
+                <p class="text-[11px] font-medium text-amber-600 dark:text-amber-400 flex items-start gap-1.5 leading-snug">
+                  <AlertTriangle class="size-3.5 shrink-0 mt-0.5" />
+                  <span>Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.</span>
+                </p>
+                <button
+                  type="button"
+                  class="inline-flex items-center gap-1 text-[11px] font-medium text-amber-700 dark:text-amber-300 hover:underline cursor-pointer"
+                  @click="retryPhoneValidation"
+                >
+                  <RefreshCw class="size-3 shrink-0" />
+                  <span>Periksa ulang</span>
+                </button>
+              </div>
             </div>
           </div>
 
@@ -351,9 +430,10 @@
               type="submit"
               size="sm"
               class="text-xs"
-              :disabled="!!nisnCheckError || isCheckingNisn"
+              :disabled="isSubmitBlocked"
             >
-              Simpan Data
+              <LoaderCircle v-if="isSaving" class="size-3.5 mr-1.5 animate-spin" />
+              <span>Simpan Data</span>
             </Button>
           </DialogFooter>
         </form>
@@ -509,7 +589,7 @@
 </template>
 
 <script setup>
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, onUnmounted, nextTick } from 'vue';
 import QRCode from 'qrcode';
 import {
   Upload,
@@ -522,6 +602,10 @@ import {
   Download,
   LoaderCircle,
   CircleAlert,
+  CheckCircle2,
+  XCircle,
+  AlertTriangle,
+  RefreshCw,
 } from '@lucide/vue';
 import { Card, CardContent } from '@/components/ui/card';
 import { Badge } from '@/components/ui/badge';
@@ -678,10 +762,264 @@ const onNisnInput = () => {
   }, 250);
 };
 
+// Validasi Nomor WhatsApp Wali Santri via Backend Fonnte API
+const waValidationStatus = ref('idle');
+const waValidationMessage = ref('');
+const waValidatedNormalized = ref('');
+const originalEditPhoneRaw = ref('');
+const originalEditPhoneNormalized = ref('');
+const isSaving = ref(false);
+let waBlurTimer = null;
+let waRequestSeq = 0;
+let waAbortController = null;
+
+function inspectIndonesianPhone(rawInput) {
+  const raw = String(rawInput ?? '').trim();
+  if (!raw) {
+    return { valid: false, status: 'empty', normalized: '', message: '' };
+  }
+
+  if (!/^\+?[0-9\s\-\(\)\.]+$/.test(raw)) {
+    return {
+      valid: false,
+      status: 'invalid_format',
+      normalized: '',
+      message: 'Format nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).',
+    };
+  }
+
+  const compact = raw.replace(/[\s\-\(\)\.]+/g, '');
+  let normalized = '';
+
+  if (compact.startsWith('+')) {
+    if (['+', '+6', '+62', '+628'].includes(compact)) {
+      return {
+        valid: false,
+        status: 'incomplete',
+        normalized: compact.replace(/^\+/, ''),
+        message: 'Nomor WhatsApp belum lengkap. Masukkan minimal 10 digit (contoh: 081234567890).',
+      };
+    }
+
+    if (!compact.startsWith('+628')) {
+      return {
+        valid: false,
+        status: 'invalid_format',
+        normalized: '',
+        message: 'Format nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).',
+      };
+    }
+
+    normalized = compact.slice(1);
+  } else {
+    if (['0', '08', '6', '62', '628'].includes(compact)) {
+      return {
+        valid: false,
+        status: 'incomplete',
+        normalized: compact.startsWith('0') ? `62${compact.slice(1)}` : compact,
+        message: 'Nomor WhatsApp belum lengkap. Masukkan minimal 10 digit (contoh: 081234567890).',
+      };
+    }
+
+    if (compact.startsWith('08')) {
+      normalized = `62${compact.slice(1)}`;
+    } else if (compact.startsWith('628')) {
+      normalized = compact;
+    } else {
+      return {
+        valid: false,
+        status: 'invalid_format',
+        normalized: '',
+        message: 'Format nomor WhatsApp tidak valid. Gunakan nomor Indonesia (contoh: 081234567890).',
+      };
+    }
+  }
+
+  if (normalized.length < 11) {
+    return {
+      valid: false,
+      status: 'incomplete',
+      normalized,
+      message: 'Nomor WhatsApp belum lengkap. Masukkan minimal 10 digit (contoh: 081234567890).',
+    };
+  }
+
+  if (normalized.length > 15) {
+    return {
+      valid: false,
+      status: 'invalid_format',
+      normalized: '',
+      message: 'Format nomor WhatsApp tidak valid (nomor terlalu panjang).',
+    };
+  }
+
+  return { valid: true, status: 'valid', normalized, message: '' };
+}
+
+const isPhoneUnchangedOnEdit = computed(() => {
+  if (!isEditing.value || !originalEditPhoneRaw.value) {
+    return false;
+  }
+
+  const currentRaw = String(form.value.no_hp_ortu || '').trim();
+  if (!currentRaw) {
+    return false;
+  }
+
+  if (currentRaw === originalEditPhoneRaw.value) {
+    return true;
+  }
+
+  const currentFormat = inspectIndonesianPhone(currentRaw);
+  return Boolean(
+    originalEditPhoneNormalized.value &&
+    currentFormat.normalized &&
+    currentFormat.normalized === originalEditPhoneNormalized.value
+  );
+});
+
+const isSubmitBlocked = computed(() => {
+  return (
+    Boolean(nisnCheckError.value) ||
+    isCheckingNisn.value ||
+    isSaving.value ||
+    waValidationStatus.value === 'checking' ||
+    ['not_registered', 'invalid_format', 'incomplete', 'unavailable'].includes(waValidationStatus.value)
+  );
+});
+
+const resetWaValidation = () => {
+  if (waBlurTimer) {
+    clearTimeout(waBlurTimer);
+    waBlurTimer = null;
+  }
+  if (waAbortController) {
+    waAbortController.abort();
+    waAbortController = null;
+  }
+  waRequestSeq += 1;
+  waValidationStatus.value = 'idle';
+  waValidationMessage.value = '';
+  waValidatedNormalized.value = '';
+};
+
+const onPhoneInput = () => {
+  // Batalkan segera status validasi sebelumnya setiap kali nomor diubah
+  resetWaValidation();
+};
+
+const validateWhatsAppPhone = async ({ force = false } = {}) => {
+  const raw = String(form.value.no_hp_ortu || '').trim();
+  if (!raw) {
+    resetWaValidation();
+    return 'empty';
+  }
+
+  if (!force && isPhoneUnchangedOnEdit.value) {
+    resetWaValidation();
+    return 'unchanged';
+  }
+
+  const format = inspectIndonesianPhone(raw);
+  if (!format.valid) {
+    if (waAbortController) {
+      waAbortController.abort();
+      waAbortController = null;
+    }
+    waRequestSeq += 1;
+    waValidationStatus.value = format.status;
+    waValidationMessage.value = format.message;
+    waValidatedNormalized.value = '';
+    return format.status;
+  }
+
+  // Hindari request berulang untuk nomor sama yang sudah tervalidasi terdaftar
+  if (
+    !force &&
+    waValidationStatus.value === 'registered' &&
+    waValidatedNormalized.value === format.normalized
+  ) {
+    return 'registered';
+  }
+
+  if (waAbortController) {
+    waAbortController.abort();
+  }
+  waAbortController = new AbortController();
+  const reqSeq = ++waRequestSeq;
+
+  waValidationStatus.value = 'checking';
+  waValidationMessage.value = 'Sedang memeriksa nomor WhatsApp...';
+
+  try {
+    const res = await api.post(
+      '/wa/validate-number',
+      { phone: format.normalized },
+      { signal: waAbortController.signal }
+    );
+
+    // Cegah race condition: abaikan respons jika ada request lebih baru atau input telah diubah
+    const latestFormat = inspectIndonesianPhone(form.value.no_hp_ortu);
+    if (reqSeq !== waRequestSeq || latestFormat.normalized !== format.normalized) {
+      return 'stale';
+    }
+
+    const status = res.data?.status || (res.data?.is_registered === true ? 'registered' : res.data?.is_registered === false ? 'not_registered' : 'unavailable');
+    const message = res.data?.message || '';
+
+    waValidationStatus.value = status;
+    waValidationMessage.value = message;
+    waValidatedNormalized.value = status === 'registered' ? format.normalized : '';
+
+    return status;
+  } catch (err) {
+    if (err?.code === 'ERR_CANCELED' || err?.name === 'CanceledError') {
+      return 'aborted';
+    }
+
+    const latestFormat = inspectIndonesianPhone(form.value.no_hp_ortu);
+    if (reqSeq !== waRequestSeq || latestFormat.normalized !== format.normalized) {
+      return 'stale';
+    }
+
+    waValidationStatus.value = 'unavailable';
+    waValidationMessage.value = 'Tidak dapat memeriksa nomor saat ini. Silakan coba kembali.';
+    waValidatedNormalized.value = '';
+    return 'unavailable';
+  }
+};
+
+const onPhoneBlur = () => {
+  if (waBlurTimer) {
+    clearTimeout(waBlurTimer);
+  }
+
+  const raw = String(form.value.no_hp_ortu || '').trim();
+  if (!raw || isPhoneUnchangedOnEdit.value) {
+    resetWaValidation();
+    return;
+  }
+
+  waBlurTimer = setTimeout(() => {
+    validateWhatsAppPhone();
+  }, 200);
+};
+
+const retryPhoneValidation = () => {
+  if (waBlurTimer) {
+    clearTimeout(waBlurTimer);
+    waBlurTimer = null;
+  }
+  validateWhatsAppPhone({ force: true });
+};
+
 const openAddModal = () => {
   isEditing.value = false;
   editingId.value = null;
   nisnCheckError.value = '';
+  originalEditPhoneRaw.value = '';
+  originalEditPhoneNormalized.value = '';
+  resetWaValidation();
   form.value = {
     nisn: '',
     nama_lengkap: '',
@@ -699,6 +1037,9 @@ const openEditModal = (student) => {
   isEditing.value = true;
   editingId.value = student.id;
   nisnCheckError.value = '';
+  originalEditPhoneRaw.value = String(student.no_hp_ortu || '').trim();
+  originalEditPhoneNormalized.value = inspectIndonesianPhone(originalEditPhoneRaw.value).normalized;
+  resetWaValidation();
   form.value = {
     nisn: student.nisn,
     nama_lengkap: student.nama_lengkap,
@@ -718,6 +1059,22 @@ const saveStudent = async () => {
     return;
   }
 
+  const rawPhone = String(form.value.no_hp_ortu || '').trim();
+  if (rawPhone && !isPhoneUnchangedOnEdit.value) {
+    const currentFormat = inspectIndonesianPhone(rawPhone);
+    const alreadyValidated =
+      waValidationStatus.value === 'registered' &&
+      waValidatedNormalized.value === currentFormat.normalized;
+
+    if (!alreadyValidated) {
+      const checkStatus = await validateWhatsAppPhone();
+      if (checkStatus !== 'registered') {
+        return;
+      }
+    }
+  }
+
+  isSaving.value = true;
   try {
     if (isEditing.value) {
       await api.put(`/siswa/${editingId.value}`, form.value);
@@ -726,10 +1083,29 @@ const saveStudent = async () => {
       await api.post('/siswa', form.value);
       toast.success('Santri baru berhasil ditambahkan!');
     }
+    resetWaValidation();
     showFormModal.value = false;
     loadSiswa();
   } catch (err) {
+    const phoneErr = err.response?.data?.errors?.no_hp_ortu?.[0];
+    if (phoneErr) {
+      const lower = String(phoneErr).toLowerCase();
+      if (lower.includes('tidak terdaftar')) {
+        waValidationStatus.value = 'not_registered';
+      } else if (lower.includes('tidak dapat memeriksa')) {
+        waValidationStatus.value = 'unavailable';
+      } else if (lower.includes('belum lengkap')) {
+        waValidationStatus.value = 'incomplete';
+      } else {
+        waValidationStatus.value = 'invalid_format';
+      }
+      waValidationMessage.value = phoneErr;
+      waValidatedNormalized.value = '';
+      return;
+    }
     toast.error(err.response?.data?.message || 'Gagal menyimpan data santri.');
+  } finally {
+    isSaving.value = false;
   }
 };
 
@@ -1078,6 +1454,10 @@ const handleImportSubmit = async () => {
 onMounted(() => {
   loadKelas();
   loadSiswa();
+});
+
+onUnmounted(() => {
+  resetWaValidation();
 });
 </script>
 
