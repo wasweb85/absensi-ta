@@ -8,15 +8,19 @@ return new class extends Migration
 {
     public function up(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->string('gender_binaan', 10)->default('all')->after('id_kelas');
-        });
+        if (Schema::hasTable('users') && ! Schema::hasColumn('users', 'gender_binaan')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->string('gender_binaan', 10)->default('all')->after('id_kelas');
+            });
+        }
     }
 
     public function down(): void
     {
-        Schema::table('users', function (Blueprint $table) {
-            $table->dropColumn('gender_binaan');
-        });
+        if (Schema::hasTable('users') && Schema::hasColumn('users', 'gender_binaan')) {
+            Schema::table('users', function (Blueprint $table) {
+                $table->dropColumn('gender_binaan');
+            });
+        }
     }
 };
