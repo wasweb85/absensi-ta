@@ -337,6 +337,78 @@
               </button>
             </div>
           </div>
+
+          <!-- Pengaturan Jadwal Push Notification PWA (Ustadzah & Staf) -->
+          <div class="space-y-3 pt-3 border-t border-border/40">
+            <div class="flex flex-wrap items-center justify-between gap-2">
+              <div>
+                <p class="text-xs font-semibold text-foreground">Notifikasi Push PWA (Ustadzah &amp; Staf)</p>
+                <p class="text-[11px] text-muted-foreground">
+                  Otomatis menyesuaikan Jam Masuk operasional di atas dan melewati hari libur.
+                </p>
+              </div>
+              <label class="inline-flex items-center gap-2 text-xs font-medium cursor-pointer select-none">
+                <input
+                  type="checkbox"
+                  :checked="settings.staff_push_aktif === '1'"
+                  class="size-4 rounded border-input accent-primary cursor-pointer"
+                  @change="settings.staff_push_aktif = $event.target.checked ? '1' : '0'"
+                />
+                <span>Aktifkan Push Terjadwal</span>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+              <div class="space-y-1.5">
+                <Label for="staffPushReminderMenit" class="text-xs font-medium">Pengingat Sebelum Jam Masuk (Menit)</Label>
+                <Input
+                  id="staffPushReminderMenit"
+                  v-model="settings.staff_push_reminder_menit"
+                  type="number"
+                  min="0"
+                  max="180"
+                  class="h-9 text-xs"
+                />
+                <p class="text-[10px] text-muted-foreground">Contoh: 15 berarti 15 menit sebelum Jam Masuk</p>
+              </div>
+
+              <div class="space-y-1.5">
+                <Label for="staffPushUnscannedMenit" class="text-xs font-medium">Cek Belum Presensi Setelah Masuk (Menit)</Label>
+                <Input
+                  id="staffPushUnscannedMenit"
+                  v-model="settings.staff_push_unscanned_menit"
+                  type="number"
+                  min="5"
+                  max="180"
+                  class="h-9 text-xs"
+                />
+                <p class="text-[10px] text-muted-foreground">Ringkasan santri belum scan ke wali jilidnya</p>
+              </div>
+
+              <div class="space-y-1.5">
+                <div class="flex items-center justify-between gap-2">
+                  <Label for="staffPushH1Jam" class="text-xs font-medium">Jam Pengingat H-1 Agenda &amp; Libur</Label>
+                  <label class="inline-flex items-center gap-1 text-[11px] text-muted-foreground cursor-pointer select-none">
+                    <input
+                      type="checkbox"
+                      :checked="settings.staff_push_h1_aktif === '1'"
+                      class="size-3.5 rounded border-input accent-primary cursor-pointer"
+                      @change="settings.staff_push_h1_aktif = $event.target.checked ? '1' : '0'"
+                    />
+                    <span>H-1</span>
+                  </label>
+                </div>
+                <Input
+                  id="staffPushH1Jam"
+                  v-model="settings.staff_push_h1_jam"
+                  type="time"
+                  :disabled="settings.staff_push_h1_aktif !== '1'"
+                  class="h-9 text-xs"
+                />
+                <p class="text-[10px] text-muted-foreground">Dikirim 1 hari sebelum rapat/agenda/libur (WIB)</p>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
 
@@ -977,6 +1049,11 @@ const settings = ref({
   jam_terlambat: '07:15',
   jam_pulang: '12:00',
   hari_aktif: 'Senin,Selasa,Rabu,Kamis,Jumat,Sabtu',
+  staff_push_aktif: '1',
+  staff_push_reminder_menit: '15',
+  staff_push_unscanned_menit: '30',
+  staff_push_h1_aktif: '1',
+  staff_push_h1_jam: '19:00',
   fonnte_token: '',
   wa_notif_presensi: '1',
   wa_notif_delay: '3-5',

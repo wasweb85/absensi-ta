@@ -11,6 +11,7 @@ use App\Models\Pengaturan;
 use App\Models\Siswa;
 use App\Models\User;
 use App\Services\AbsensiScannerService;
+use App\Services\StaffPushNotificationService;
 use App\Services\WhatsAppService;
 use Carbon\Carbon;
 use Illuminate\Http\JsonResponse;
@@ -211,13 +212,33 @@ class AbsensiController extends Controller
                 );
             }
 
-            defer(function () use ($siswa, $status, $waktuMasuk, $tanggal, $waktuPulang, $keterangan, $waPlan) {
+            $actorId = $request->user()?->id;
+            $shouldNotifyIzinSakit = $isToday
+                && in_array($status, ['Izin', 'Sakit'], true)
+                && $previousStatus !== $status;
+            $keteranganRaw = $validated['keterangan'] ?? null;
+
+            defer(function () use ($siswa, $status, $waktuMasuk, $tanggal, $waktuPulang, $keterangan, $waPlan, $shouldNotifyIzinSakit, $keteranganRaw, $actorId) {
                 if ($waPlan && ! empty($waPlan['should_send']) && ! empty($waPlan['payload'])) {
                     try {
                         $p = $waPlan['payload'];
                         app(WhatsAppService::class)->sendViaFonnte($p['phone'], $p['message'], $p['token'], $p['metadata']);
                     } catch (\Throwable $e) {
                         Log::warning('Gagal kirim notifikasi WA presensi manual: '.$e->getMessage());
+                    }
+                }
+
+                if ($shouldNotifyIzinSakit) {
+                    try {
+                        app(StaffPushNotificationService::class)->notifySantriIzinSakit(
+                            $siswa,
+                            $status,
+                            $tanggal,
+                            $keteranganRaw,
+                            $actorId
+                        );
+                    } catch (\Throwable $e) {
+                        Log::warning('Gagal kirim push notifikasi santri izin/sakit: '.$e->getMessage());
                     }
                 }
 

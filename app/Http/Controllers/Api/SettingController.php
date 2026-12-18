@@ -30,6 +30,11 @@ class SettingController extends Controller
         $settings['nama_bendahara'] = User::getNamaBendahara();
         $settings['telegram_notif_agenda_aktif'] = $settings['telegram_notif_agenda_aktif'] ?? '1';
         $settings['telegram_notif_agenda_jam'] = $settings['telegram_notif_agenda_jam'] ?? '07:00';
+        $settings['staff_push_aktif'] = $settings['staff_push_aktif'] ?? '1';
+        $settings['staff_push_reminder_menit'] = $settings['staff_push_reminder_menit'] ?? '15';
+        $settings['staff_push_unscanned_menit'] = $settings['staff_push_unscanned_menit'] ?? '30';
+        $settings['staff_push_h1_aktif'] = $settings['staff_push_h1_aktif'] ?? '1';
+        $settings['staff_push_h1_jam'] = $settings['staff_push_h1_jam'] ?? '19:00';
 
         return response()->json([
             'success' => true,

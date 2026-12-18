@@ -10,6 +10,7 @@ use App\Http\Controllers\Api\KelasController;
 use App\Http\Controllers\Api\SettingController;
 use App\Http\Controllers\Api\SiswaController;
 use App\Http\Controllers\Api\SppController;
+use App\Http\Controllers\Api\StaffPushController;
 use App\Http\Controllers\Api\UserController;
 use App\Http\Controllers\Api\WhatsAppController;
 use Illuminate\Support\Facades\Route;
@@ -26,6 +27,9 @@ Route::match(['get', 'post'], '/webhook/fonnte', [FonnteWebhookController::class
 Route::match(['get', 'post'], '/webhook/whatsapp/status', [ChatbotController::class, 'messageStatusWebhook'])->middleware('throttle:120,1');
 Route::match(['get', 'post'], '/webhook/whatsapp/connect', [ChatbotController::class, 'connectWebhook'])->middleware('throttle:60,1');
 
+// Endpoint Cron Terjadwal (Notifikasi Push PWA Ustadzah & Staf - dilindungi CRON_SECRET)
+Route::match(['get', 'post'], '/cron/staff-push', [StaffPushController::class, 'runCron'])->middleware('throttle:30,1');
+
 // Endpoint scanner realtime & konfigurasi (bisa diakses oleh scanner kiosk / kamera)
 Route::prefix('absensi')->group(function () {
     Route::get('/config', [AbsensiController::class, 'config']);
@@ -40,6 +44,14 @@ Route::prefix('absensi')->group(function () {
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/me', [AuthController::class, 'me']);
     Route::post('/logout', [AuthController::class, 'logout']);
+
+    // Langganan PWA Web Push Notification untuk Ustadzah & Staf
+    Route::prefix('staff-push')->group(function () {
+        Route::get('/status', [StaffPushController::class, 'status']);
+        Route::post('/subscribe', [StaffPushController::class, 'subscribe']);
+        Route::post('/unsubscribe', [StaffPushController::class, 'unsubscribe']);
+        Route::post('/test', [StaffPushController::class, 'sendTest'])->middleware('throttle:10,1');
+    });
 
     // Master Data Kelas
     Route::get('/kelas', [KelasController::class, 'index']);

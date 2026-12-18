@@ -84,13 +84,25 @@
                 <ChevronDown class="hidden size-3.5 shrink-0 text-muted-foreground lg:block" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-56">
+            <DropdownMenuContent align="end" class="w-60">
               <DropdownMenuLabel class="font-normal">
                 <p class="truncate text-sm font-medium text-foreground">{{ user?.name || 'User' }}</p>
                 <p class="truncate text-xs text-muted-foreground">
                   {{ roleLabel }}<template v-if="user?.nama_kelas"> &bull; Wali {{ user.nama_kelas }}</template>
                 </p>
               </DropdownMenuLabel>
+              <template v-if="pushServerEnabled">
+                <DropdownMenuSeparator />
+                <DropdownMenuItem :disabled="pushBusy" @select.prevent="handleTogglePush">
+                  <BellOff v-if="pushSubscribed" class="text-muted-foreground" />
+                  <BellRing v-else class="text-blue-600 dark:text-sky-400" />
+                  <span>{{ pushSubscribed ? 'Matikan Notifikasi Push' : 'Aktifkan Notifikasi Push' }}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem v-if="pushSubscribed" :disabled="pushSendingTest" @select.prevent="handleSendTestPush">
+                  <Send class="text-emerald-600 dark:text-emerald-400" />
+                  <span>{{ pushSendingTest ? 'Mengirim Tes...' : 'Kirim Tes Notifikasi' }}</span>
+                </DropdownMenuItem>
+              </template>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" @select="logout">
                 <LogOut />
@@ -148,13 +160,25 @@
                 <ChevronsUpDown class="hidden text-muted-foreground md:block" />
               </Button>
             </DropdownMenuTrigger>
-            <DropdownMenuContent align="end" class="w-56">
+            <DropdownMenuContent align="end" class="w-60">
               <DropdownMenuLabel class="font-normal">
                 <p class="truncate text-sm font-medium text-foreground">{{ user?.name || 'User' }}</p>
                 <p class="truncate text-xs text-muted-foreground">
                   {{ roleLabel }}<template v-if="user?.nama_kelas"> &bull; Wali {{ user.nama_kelas }}</template>
                 </p>
               </DropdownMenuLabel>
+              <template v-if="pushServerEnabled">
+                <DropdownMenuSeparator />
+                <DropdownMenuItem :disabled="pushBusy" @select.prevent="handleTogglePush">
+                  <BellOff v-if="pushSubscribed" class="text-muted-foreground" />
+                  <BellRing v-else class="text-blue-600 dark:text-sky-400" />
+                  <span>{{ pushSubscribed ? 'Matikan Notifikasi Push' : 'Aktifkan Notifikasi Push' }}</span>
+                </DropdownMenuItem>
+                <DropdownMenuItem v-if="pushSubscribed" :disabled="pushSendingTest" @select.prevent="handleSendTestPush">
+                  <Send class="text-emerald-600 dark:text-emerald-400" />
+                  <span>{{ pushSendingTest ? 'Mengirim Tes...' : 'Kirim Tes Notifikasi' }}</span>
+                </DropdownMenuItem>
+              </template>
               <DropdownMenuSeparator />
               <DropdownMenuItem variant="destructive" @select="logout">
                 <LogOut />
@@ -169,6 +193,7 @@
         class="flex-1 overflow-x-clip px-4 pt-2.5 sm:px-6 lg:px-8 print:p-0 print:overflow-visible"
         :class="usesMobileBottomNav ? 'pt-3.5 pb-24 lg:pt-4 lg:pb-6' : 'pb-6'"
       >
+        <StaffPushBanner v-if="showStaffPushBanner" />
         <router-view />
       </main>
     </div>
@@ -181,9 +206,11 @@
 
 <script setup>
 import { computed, onMounted, onUnmounted, ref } from 'vue';
-import { ChevronDown, ChevronsUpDown, Clock, Download, LogOut, Menu, Moon, QrCode, Sun } from '@lucide/vue';
+import { useRoute } from 'vue-router';
+import { BellOff, BellRing, ChevronDown, ChevronsUpDown, Clock, Download, LogOut, Menu, Moon, QrCode, Send, Sun } from '@lucide/vue';
 import AppSidebar from '@/components/AppSidebar.vue';
 import MobileBottomNav from '@/components/navigation/MobileBottomNav.vue';
+import StaffPushBanner from '@/components/navigation/StaffPushBanner.vue';
 import ToastContainer from '@/components/ToastContainer.vue';
 import ConfirmDialog from '@/components/ConfirmDialog.vue';
 import { Avatar, AvatarFallback } from '@/components/ui/avatar';
@@ -200,12 +227,47 @@ import { Sheet, SheetContent, SheetDescription, SheetTitle } from '@/components/
 import { useAuth } from '@/composables/useAuth';
 import { useAppConfig } from '@/composables/useAppConfig';
 import { usePwa } from '@/composables/usePwa';
+import { useStaffPush } from '@/composables/useStaffPush';
+import { useToast } from '@/composables/useToast';
 
+const route = useRoute();
+const toast = useToast();
 const { user, roleLabel, isGuru, isBendahara, isKepala, isSekretaris, logout } = useAuth();
 const { appName, appLogo, loadAppConfig } = useAppConfig();
 const { isInstallable, isInstalled, installApp } = usePwa();
+const {
+  serverEnabled: pushServerEnabled,
+  isSubscribed: pushSubscribed,
+  isBusy: pushBusy,
+  isSendingTest: pushSendingTest,
+  loadStatus: loadStaffPushStatus,
+  subscribe: subscribeStaffPush,
+  unsubscribe: unsubscribeStaffPush,
+  sendTestNotification: sendTestStaffPush,
+} = useStaffPush();
 
 const usesMobileBottomNav = computed(() => isGuru.value || isBendahara.value || isKepala.value || isSekretaris.value);
+const showStaffPushBanner = computed(() => usesMobileBottomNav.value && route.path === '/dashboard');
+
+async function handleTogglePush() {
+  const result = pushSubscribed.value
+    ? await unsubscribeStaffPush()
+    : await subscribeStaffPush();
+  if (result.success) {
+    toast.success(result.message);
+  } else {
+    toast.warning(result.message);
+  }
+}
+
+async function handleSendTestPush() {
+  const result = await sendTestStaffPush();
+  if (result.success) {
+    toast.success(result.message);
+  } else {
+    toast.warning(result.message);
+  }
+}
 
 const mobileMenuOpen = ref(false);
 const isDark = ref(false);
@@ -226,6 +288,7 @@ const updateClock = () => {
 
 onMounted(() => {
   loadAppConfig();
+  loadStaffPushStatus();
 
   const savedTheme = localStorage.getItem('theme');
   isDark.value = savedTheme === 'dark' || (!savedTheme && window.matchMedia('(prefers-color-scheme: dark)').matches);
