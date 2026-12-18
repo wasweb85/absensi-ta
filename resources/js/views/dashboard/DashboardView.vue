@@ -1,5 +1,418 @@
 <template>
-  <div class="space-y-6">
+  <GuruDashboardSection
+    v-if="isGuru"
+    :stats="guruDashboardStats"
+    :kelas-label="guruDisplayKelasLabel"
+    :agendas="guruAgendas"
+    :holidays="guruHolidays"
+    :is-loading="isLoading"
+    :has-data-loaded="hasDataLoaded"
+    :can-scan-qr="canScanQr"
+  />
+
+  <GuruDashboardSection
+    v-else-if="isBendaharaWithKelas"
+    :stats="guruClassStats"
+    :kelas-label="guruDisplayKelasLabel"
+    :agendas="guruAgendas"
+    :holidays="guruHolidays"
+    :is-loading="isLoading"
+    :has-data-loaded="hasDataLoaded"
+    :can-scan-qr="canScanQr"
+    :show-desktop-scan-button="false"
+  >
+    <!-- Tepat di Bawah 4 Kartu Presensi: 4 Kartu Ringkasan Keuangan SPP & WA -->
+    <template #after-stats>
+      <section aria-label="Ringkasan keuangan SPP dan notifikasi WA" class="grid grid-cols-2 gap-2.5 sm:gap-3 lg:grid-cols-4 lg:gap-4">
+        <!-- Tagihan SPP Bulan Ini -->
+        <router-link to="/spp/tagihan" class="block group outline-none">
+          <Card class="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-card hover:border-primary/40 hover:shadow-xs transition-all h-full flex flex-col justify-between shadow-2xs">
+            <div>
+              <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+                Tagihan SPP Bulan Ini
+              </span>
+              <div class="mt-1.5">
+                <span class="text-base sm:text-lg font-bold tracking-tight text-foreground truncate block tabular-nums">
+                  Rp {{ formatRupiah(sppStats.total_tagihan_nominal) }}
+                </span>
+              </div>
+            </div>
+            <p class="text-[10px] sm:text-xs text-muted-foreground mt-2 truncate">
+              {{ (sppStats.santri_lunas || 0) + (sppStats.santri_belum_lunas || 0) }} tagihan aktif
+            </p>
+          </Card>
+        </router-link>
+
+        <!-- Terkumpul -->
+        <router-link to="/spp/tagihan?tab=lunas" class="block group outline-none">
+          <Card class="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-card hover:border-emerald-500/40 hover:shadow-xs transition-all h-full flex flex-col justify-between shadow-2xs">
+            <div>
+              <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+                Terkumpul
+              </span>
+              <div class="mt-1.5">
+                <span class="text-base sm:text-lg font-bold tracking-tight text-emerald-600 dark:text-emerald-400 truncate block tabular-nums">
+                  Rp {{ formatRupiah(sppStats.pemasukan_bulan_ini) }}
+                </span>
+              </div>
+            </div>
+            <p class="text-[10px] sm:text-xs text-muted-foreground mt-2 truncate">
+              {{ sppStats.persentase_lunas }}% &bull; {{ sppStats.santri_lunas }} lunas
+            </p>
+          </Card>
+        </router-link>
+
+        <!-- Tunggakan -->
+        <router-link to="/spp/tagihan?tab=rekap" class="block group outline-none">
+          <Card class="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-card hover:border-rose-500/40 hover:shadow-xs transition-all h-full flex flex-col justify-between shadow-2xs">
+            <div>
+              <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+                Tunggakan
+              </span>
+              <div class="mt-1.5">
+                <span class="text-base sm:text-lg font-bold tracking-tight text-rose-600 dark:text-rose-400 truncate block tabular-nums">
+                  Rp {{ formatRupiah(sppStats.total_tunggakan_aktif) }}
+                </span>
+              </div>
+            </div>
+            <p class="text-[10px] sm:text-xs text-muted-foreground mt-2 truncate">
+              {{ sppStats.santri_belum_lunas }} santri belum bayar
+            </p>
+          </Card>
+        </router-link>
+
+        <!-- Notifikasi WA -->
+        <router-link to="/wa/delivery-log" class="block group outline-none">
+          <Card class="p-3.5 sm:p-4 rounded-2xl border border-border/60 bg-card hover:border-teal-500/40 hover:shadow-xs transition-all h-full flex flex-col justify-between shadow-2xs">
+            <div>
+              <span class="text-[10px] sm:text-xs font-semibold uppercase tracking-wider text-muted-foreground block truncate">
+                Notifikasi WA
+              </span>
+              <div class="mt-1.5 flex items-baseline gap-1">
+                <span class="text-xl sm:text-2xl font-bold tracking-tight text-foreground tabular-nums">
+                  {{ waStats.delivered + waStats.read }}
+                </span>
+                <span class="text-xs sm:text-sm text-muted-foreground font-medium tabular-nums">
+                  / {{ waStats.total }}
+                </span>
+              </div>
+            </div>
+            <p class="text-[10px] sm:text-xs text-muted-foreground mt-2 truncate">
+              Terbaca {{ waStats.read }} &bull; Gagal {{ waStats.failed }}
+            </p>
+          </Card>
+        </router-link>
+      </section>
+    </template>
+
+    <!-- Di Bawah Rasio Presensi & Agenda Libur: Analitik SPP, Transaksi Terbaru & Perlu Tindakan -->
+    <template #below-main>
+      <div class="space-y-4 lg:space-y-6">
+        <!-- Baris Analitik 3 Kolom: Pemasukan SPP, Tren Kehadiran Binaan, Status Pembayaran per Jilid -->
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 lg:gap-6">
+          <!-- Tren Pemasukan SPP -->
+          <Card class="rounded-2xl border-border/60 flex flex-col justify-between shadow-2xs">
+            <CardHeader class="pb-2">
+              <div class="flex items-center justify-between gap-2">
+                <div>
+                  <CardTitle class="text-sm font-semibold text-foreground">
+                    Tren Pemasukan SPP
+                  </CardTitle>
+                  <CardDescription class="text-xs text-muted-foreground mt-0.5">
+                    6 bulan s/d {{ currentPeriodName }}
+                  </CardDescription>
+                </div>
+                <span class="inline-flex items-center px-2 py-0.5 rounded-full text-[11px] font-semibold bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                  {{ growthVsLastMonth }}
+                </span>
+              </div>
+            </CardHeader>
+            <CardContent class="p-4 pt-1">
+              <div class="relative h-36 flex items-end justify-between pt-6 px-1">
+                <div class="absolute inset-x-0 bottom-6 border-b border-border/60 pointer-events-none flex justify-between text-[10px] text-muted-foreground">
+                  <span class="px-1 -mt-2.5">0</span>
+                </div>
+                <div
+                  v-for="(bar, idx) in last6MonthsRevenue"
+                  :key="bar.label"
+                  @click="selectedRevenueIdx = selectedRevenueIdx === idx ? null : idx"
+                  class="flex flex-col items-center h-full justify-end flex-1 z-10 group relative max-w-[36px] cursor-pointer select-none"
+                >
+                  <div
+                    :class="selectedRevenueIdx === idx ? 'block' : 'hidden group-hover:block'"
+                    class="absolute -top-7 bg-zinc-900 text-white text-[10px] px-2 py-0.5 rounded shadow-lg whitespace-nowrap z-20 font-mono pointer-events-none"
+                  >
+                    {{ bar.fullName }}: Rp {{ formatRupiah(bar.nominal) }}
+                  </div>
+                  <div
+                    class="w-full rounded-t-sm transition-all duration-300"
+                    :class="bar.isActive || selectedRevenueIdx === idx ? 'bg-emerald-800 dark:bg-emerald-600' : 'bg-emerald-600/40 dark:bg-emerald-500/30'"
+                    :style="{ height: get6MonthBarHeight(bar.nominal) }"
+                  />
+                  <span
+                    class="text-[10px] font-medium mt-1"
+                    :class="selectedRevenueIdx === idx ? 'text-emerald-700 dark:text-emerald-400 font-bold' : 'text-muted-foreground'"
+                  >
+                    {{ bar.label }}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <!-- Tren Kehadiran Binaan -->
+          <Card class="rounded-2xl border-border/60 flex flex-col justify-between shadow-2xs">
+            <CardHeader class="pb-2">
+              <CardTitle class="text-sm font-semibold text-foreground">
+                Tren Kehadiran {{ kelasBinaan }}
+              </CardTitle>
+              <CardDescription class="text-xs text-muted-foreground mt-0.5">
+                Kehadiran anak binaan 6 pertemuan terakhir
+              </CardDescription>
+            </CardHeader>
+            <CardContent class="p-4 pt-1 flex flex-col justify-end">
+              <div class="relative h-36 flex flex-col justify-end">
+                <svg viewBox="0 0 280 100" class="w-full h-28 overflow-visible">
+                  <polyline
+                    v-if="weeklyTrendPoints"
+                    fill="none"
+                    stroke="currentColor"
+                    stroke-width="2.5"
+                    stroke-linecap="round"
+                    stroke-linejoin="round"
+                    class="text-emerald-800 dark:text-emerald-500"
+                    :points="weeklyTrendPoints"
+                  />
+                  <circle
+                    v-for="(p, idx) in trenMingguan"
+                    :key="idx"
+                    :cx="20 + idx * 48"
+                    :cy="85 - Math.round(((p.persen || 0) / 100) * 65)"
+                    r="4"
+                    class="fill-card stroke-emerald-800 dark:stroke-emerald-500 stroke-2"
+                  >
+                    <title>{{ p.tanggal }}: {{ p.persen }}% ({{ p.hadir }} santri)</title>
+                  </circle>
+                </svg>
+                <div class="flex justify-between px-2 pt-1 text-[10px] text-muted-foreground font-medium border-t border-border/40">
+                  <span v-for="p in trenMingguan" :key="p.label" :title="`${p.tanggal}: ${p.persen}%`">
+                    {{ p.label }}
+                  </span>
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+
+          <!-- Status Pembayaran Bulan Ini -->
+          <Card class="rounded-2xl border-border/60 flex flex-col justify-between shadow-2xs">
+            <CardHeader class="pb-2">
+              <CardTitle class="text-sm font-semibold text-foreground">
+                Status Pembayaran Bulan Ini
+              </CardTitle>
+              <CardDescription class="text-xs text-muted-foreground mt-0.5">
+                Per jilid, periode {{ currentPeriodName }}
+              </CardDescription>
+            </CardHeader>
+            <CardContent class="p-4 pt-1 space-y-2.5">
+              <div v-if="jilidPaymentStatus.length === 0" class="py-6 text-center text-xs text-muted-foreground">
+                Belum ada data jilid.
+              </div>
+              <div
+                v-else
+                v-for="item in jilidPaymentStatus"
+                :key="item.nama"
+                class="space-y-1"
+                :title="`${item.lunas} dari ${item.total} santri lunas`"
+              >
+                <div class="flex items-center justify-between text-xs">
+                  <span class="text-foreground font-medium">{{ item.nama }}</span>
+                  <span class="text-foreground font-semibold text-[11px] tabular-nums">{{ item.persen }}%</span>
+                </div>
+                <div class="h-1.5 w-full rounded-full bg-muted overflow-hidden">
+                  <div
+                    class="h-full rounded-full transition-all duration-500"
+                    :class="item.persen < 50 ? 'bg-rose-500' : 'bg-emerald-800 dark:bg-emerald-600'"
+                    :style="{ width: `${item.persen}%` }"
+                  />
+                </div>
+              </div>
+            </CardContent>
+          </Card>
+        </div>
+
+        <!-- Baris Bawah 12 Kolom: Pembayaran SPP Terbaru (7) & Perlu Tindakan (5) -->
+        <div class="grid grid-cols-1 lg:grid-cols-12 gap-4 lg:gap-6">
+          <!-- Pembayaran SPP Terbaru -->
+          <Card class="lg:col-span-7 rounded-2xl border-border/60 flex flex-col justify-between shadow-2xs">
+            <div>
+              <CardHeader class="pb-3 border-b">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <CardTitle class="text-sm font-semibold text-foreground">
+                      Pembayaran SPP Terbaru
+                    </CardTitle>
+                    <CardDescription class="text-xs text-muted-foreground mt-0.5">
+                      Transaksi kas masuk terakhir
+                    </CardDescription>
+                  </div>
+                  <Button as-child variant="outline" size="sm" class="h-7 text-xs px-2.5 rounded-lg">
+                    <router-link to="/spp/riwayat">
+                      Semua pembayaran
+                    </router-link>
+                  </Button>
+                </div>
+              </CardHeader>
+
+              <CardContent class="p-0">
+                <div class="overflow-x-auto">
+                  <table class="w-full text-left text-xs">
+                    <thead>
+                      <tr class="border-b bg-muted/20 text-[10px] font-semibold text-muted-foreground uppercase tracking-wider">
+                        <th class="py-2.5 px-3">Santri</th>
+                        <th class="py-2.5 px-3">Jilid</th>
+                        <th class="py-2.5 px-3">Periode</th>
+                        <th class="py-2.5 px-3">Metode</th>
+                        <th class="py-2.5 px-3">Jumlah</th>
+                        <th class="py-2.5 px-3 text-center">Status</th>
+                      </tr>
+                    </thead>
+                    <tbody class="divide-y divide-border/40">
+                      <tr v-if="recentPayments.length === 0">
+                        <td colspan="6" class="py-10 text-center text-xs text-muted-foreground">
+                          Belum ada transaksi pembayaran SPP yang tercatat.
+                        </td>
+                      </tr>
+                      <tr
+                        v-else
+                        v-for="(tx, idx) in recentPayments"
+                        :key="idx"
+                        class="hover:bg-muted/30 transition-colors"
+                      >
+                        <td class="py-2.5 px-3 font-medium text-foreground whitespace-nowrap">{{ tx.santri }}</td>
+                        <td class="py-2.5 px-3 text-muted-foreground whitespace-nowrap">{{ tx.jilid }}</td>
+                        <td class="py-2.5 px-3 text-muted-foreground whitespace-nowrap">{{ tx.periode }}</td>
+                        <td class="py-2.5 px-3 text-muted-foreground whitespace-nowrap">{{ tx.metode }}</td>
+                        <td class="py-2.5 px-3 font-medium text-foreground whitespace-nowrap">{{ tx.jumlah }}</td>
+                        <td class="py-2.5 px-3 text-center whitespace-nowrap">
+                          <span
+                            class="inline-flex items-center px-2 py-0.5 rounded-full text-[10px] font-semibold"
+                            :class="tx.status === 'Lunas' ? 'bg-emerald-500/10 text-emerald-700 dark:text-emerald-400 border border-emerald-500/20' : 'bg-amber-500/10 text-amber-700 dark:text-amber-400 border border-amber-500/20'"
+                          >
+                            {{ tx.status }}
+                          </span>
+                        </td>
+                      </tr>
+                    </tbody>
+                  </table>
+                </div>
+              </CardContent>
+            </div>
+          </Card>
+
+          <!-- Panel Perlu Tindakan Khusus Bendahara & Wali Jilid -->
+          <Card class="lg:col-span-5 rounded-2xl border-border/60 flex flex-col justify-between shadow-2xs">
+            <div>
+              <CardHeader class="pb-3 border-b">
+                <div class="flex items-center justify-between gap-2">
+                  <div>
+                    <CardTitle class="text-sm font-semibold text-foreground">
+                      Perlu Tindakan
+                    </CardTitle>
+                    <CardDescription class="text-xs mt-0.5 text-muted-foreground">
+                      Prioritas Bendahara &amp; Wali {{ guruDisplayKelasLabel }} hari ini
+                    </CardDescription>
+                  </div>
+                  <Badge variant="outline" class="bg-rose-500/10 text-rose-600 dark:text-rose-400 border-rose-500/20 text-xs px-2.5 py-0.5 rounded-full font-medium">
+                    {{ pendingActionCount }} item
+                  </Badge>
+                </div>
+              </CardHeader>
+
+              <CardContent class="p-3 sm:p-4 space-y-2.5">
+                <div class="flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-muted/40 transition-colors">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold tracking-wide uppercase bg-rose-500/10 text-rose-600 dark:text-rose-400 border border-rose-500/20 shrink-0">
+                      SPP
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-xs sm:text-sm font-semibold text-foreground truncate">
+                        {{ sppStats.santri_belum_lunas || 0 }} santri belum bayar SPP {{ monthNamesIndo[new Date().getMonth()] }}
+                      </p>
+                      <p class="text-[11px] text-muted-foreground truncate">
+                        {{ sppStats.santri_menunggak_2_bulan || 0 }} di antaranya menunggak &ge; 2 bulan
+                      </p>
+                    </div>
+                  </div>
+                  <Button as-child variant="outline" size="sm" class="h-7 px-2.5 text-xs font-medium rounded-lg shrink-0">
+                    <router-link to="/spp/tagihan">Tagihan</router-link>
+                  </Button>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-muted/40 transition-colors">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold tracking-wide uppercase bg-amber-500/10 text-amber-600 dark:text-amber-400 border border-amber-500/20 shrink-0">
+                      Kas
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-xs sm:text-sm font-semibold text-foreground truncate">
+                        {{ (sppStats.pembayaran_menunggu_verifikasi || 0) > 0 ? `${sppStats.pembayaran_menunggu_verifikasi} pembayaran menunggu verifikasi` : 'Pencatatan pembayaran SPP' }}
+                      </p>
+                      <p class="text-[11px] text-muted-foreground truncate">
+                        Catat setoran SPP santri per jilid atau individu
+                      </p>
+                    </div>
+                  </div>
+                  <Button as-child variant="outline" size="sm" class="h-7 px-2.5 text-xs font-medium rounded-lg shrink-0">
+                    <router-link to="/spp/input-cepat">Input SPP</router-link>
+                  </Button>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-muted/40 transition-colors">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold tracking-wide uppercase bg-emerald-500/10 text-emerald-600 dark:text-emerald-400 border border-emerald-500/20 shrink-0">
+                      Jilid
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-xs sm:text-sm font-semibold text-foreground truncate">
+                        {{ guruClassStats.alpa > 0 ? `${guruClassStats.alpa} santri ${kelasBinaan} alpa hari ini` : `${guruClassStats.belum_absen} santri ${kelasBinaan} belum presensi` }}
+                      </p>
+                      <p class="text-[11px] text-muted-foreground truncate">
+                        Hadir {{ guruClassStats.hadir + guruClassStats.terlambat }} dari {{ guruClassStats.total }} santri binaan Anda
+                      </p>
+                    </div>
+                  </div>
+                  <Button as-child variant="outline" size="sm" class="h-7 px-2.5 text-xs font-medium rounded-lg shrink-0">
+                    <router-link to="/absensi/monitoring">Pantau</router-link>
+                  </Button>
+                </div>
+
+                <div class="flex items-center justify-between gap-3 p-2 rounded-xl hover:bg-muted/40 transition-colors">
+                  <div class="flex items-center gap-3 min-w-0">
+                    <span class="inline-flex items-center justify-center px-2 py-1 rounded-md text-[10px] font-bold tracking-wide uppercase bg-blue-500/10 text-blue-600 dark:text-blue-400 border border-blue-500/20 shrink-0">
+                      WA
+                    </span>
+                    <div class="min-w-0">
+                      <p class="text-xs sm:text-sm font-semibold text-foreground truncate">
+                        {{ waStats.total > 0 ? (waStats.total - waStats.read) : 0 }} notifikasi WA belum dibaca
+                      </p>
+                      <p class="text-[11px] text-muted-foreground truncate">
+                        {{ waStats.total > 0 ? `Terkirim ${waStats.sent + waStats.delivered} • Gagal ${waStats.failed}` : 'Gateway WhatsApp siap mengirimkan notifikasi' }}
+                      </p>
+                    </div>
+                  </div>
+                  <Button as-child variant="outline" size="sm" class="h-7 px-2.5 text-xs font-medium rounded-lg shrink-0">
+                    <router-link to="/wa/delivery-log">Log</router-link>
+                  </Button>
+                </div>
+              </CardContent>
+            </div>
+          </Card>
+        </div>
+      </div>
+    </template>
+  </GuruDashboardSection>
+
+  <div v-else class="space-y-6">
     <!-- Header Dashboard Sesuai Target Desain -->
     <div class="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between pb-3 border-b">
       <div class="flex items-center gap-2">
@@ -1375,6 +1788,7 @@ import { Card, CardContent, CardHeader, CardTitle, CardDescription, CardFooter }
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Skeleton } from '@/components/ui/skeleton';
+import GuruDashboardSection from '@/components/guru/GuruDashboardSection.vue';
 import { useAuth } from '@/composables/useAuth';
 import api from '@/services/api';
 
@@ -1450,8 +1864,25 @@ const guruClassStats = ref({
   belum_absen: 0,
 });
 const guruStudents = ref([]);
+const guruAgendas = ref([]);
+const guruHolidays = ref([]);
 const allStudentsMonitoring = ref([]);
 const kelasList = ref([]);
+
+const guruDashboardStats = computed(() => (user.value?.id_kelas ? guruClassStats.value : absensiStats.value));
+
+const guruDisplayKelasLabel = computed(() => {
+  const base = (kelasBinaan.value || '').trim();
+  const gender = user.value?.gender_binaan;
+  const genderSuffix = gender === 'L' ? 'Putra' : (gender === 'P' ? 'Putri' : '');
+  if (!base) {
+    return genderSuffix ? `Santri ${genderSuffix}` : 'Jilid';
+  }
+  if (genderSuffix && !/\b(putra|putri)\b/i.test(base)) {
+    return `${base} ${genderSuffix}`;
+  }
+  return base;
+});
 
 const guruStats = ref({
   totalStaff: 0,
@@ -1724,6 +2155,23 @@ async function loadDashboard() {
             };
             allStudentsMonitoring.value = monRes.data.data?.students || [];
             trenMingguan.value = monRes.data.data?.tren_mingguan || [];
+          }
+        })
+      );
+    }
+
+    if (isGuru.value || isBendaharaWithKelas.value) {
+      requests.push(
+        api.get('/agenda').then((agendaRes) => {
+          if (agendaRes.data?.success) {
+            guruAgendas.value = agendaRes.data.data || [];
+          }
+        })
+      );
+      requests.push(
+        api.get('/hari-libur').then((liburRes) => {
+          if (liburRes.data?.success) {
+            guruHolidays.value = liburRes.data.data || [];
           }
         })
       );
