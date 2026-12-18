@@ -30,14 +30,6 @@
           <span class="hidden xs:inline sm:inline">Ekspor CSV</span>
           <span class="inline xs:hidden sm:hidden">CSV</span>
         </button>
-
-        <router-link
-          to="/spp/input-cepat"
-          class="h-8 px-2.5 sm:px-3 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-white font-bold text-xs shadow-sm transition flex items-center gap-1.5"
-        >
-          <BaseIcon name="wallet" class="w-3.5 h-3.5" />
-          <span>Bayar &rarr;</span>
-        </router-link>
       </div>
     </div>
 

@@ -6,15 +6,6 @@
       <h2 class="text-sm sm:text-base md:text-lg font-bold tracking-tight text-foreground">
         Data Tagihan SPP
       </h2>
-      <router-link
-        v-if="!isKepala"
-        to="/spp/input-cepat"
-        class="h-8 px-2.5 sm:px-3 rounded-lg border border-border bg-card hover:bg-muted text-xs font-semibold text-foreground transition flex items-center gap-1.5 shadow-2xs shrink-0"
-      >
-        <Wallet class="size-3.5 text-emerald-600 dark:text-emerald-400" />
-        <span class="hidden sm:inline">Input Pembayaran &rarr;</span>
-        <span class="sm:hidden">Bayar &rarr;</span>
-      </router-link>
     </div>
 
     <!-- Navigation Tabs: Menunggak & Sudah Lunas -->
@@ -51,7 +42,7 @@
         class="pb-2.5 px-3 text-xs sm:text-sm flex items-center gap-1.5 transition cursor-pointer"
       >
         <CheckCircle2 class="size-3.5 sm:size-4" />
-        <span>Sudah Lunas</span>
+        <span>Lunas</span>
         <Badge
           v-if="lunasSummary.total_santri_lunas > 0"
           variant="secondary"

@@ -427,7 +427,7 @@
           Periode: {{ currentPeriodName }}
         </Badge>
         <Button
-          v-if="canScanQr"
+          v-if="canScanQr && isAdmin"
           as-child
           size="sm"
           class="h-8 sm:h-9 px-3.5 text-xs font-medium bg-emerald-600 hover:bg-emerald-700 text-white shadow-2xs gap-1.5"
@@ -1415,7 +1415,10 @@
       <!-- 4. BARIS BAWAH: Pembayaran SPP Terbaru (col-7) & Akses Cepat (col-5) -->
       <div v-if="!isGuru" class="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <!-- 4.1 Pembayaran SPP Terbaru -->
-        <Card class="lg:col-span-7 flex flex-col justify-between">
+        <Card
+          class="flex flex-col justify-between"
+          :class="isAdmin || isSekretaris || isKepala ? 'lg:col-span-12' : 'lg:col-span-7'"
+        >
           <div>
             <CardHeader class="pb-3 border-b">
               <div class="flex items-center justify-between gap-2">
@@ -1481,8 +1484,8 @@
           </div>
         </Card>
 
-        <!-- 4.2 Akses Cepat 6 Tombol Sesuai Hak Akses Role -->
-        <Card class="lg:col-span-5 flex flex-col justify-between">
+        <!-- 4.2 Akses Cepat 6 Tombol (Dihapus untuk Admin, Sekretaris & Kepala) -->
+        <Card v-if="!isAdmin && !isSekretaris && !isKepala" class="lg:col-span-5 flex flex-col justify-between">
           <div>
             <CardHeader class="pb-3 border-b">
               <CardTitle class="text-sm font-semibold text-foreground">

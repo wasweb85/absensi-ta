@@ -4,7 +4,7 @@
     <Card class="overflow-hidden py-0 gap-0">
       <!-- Toolbar Atas di Dalam Kontainer Card -->
       <div class="p-3 sm:p-4 border-b border-border bg-card space-y-2.5 sm:space-y-3">
-        <!-- Baris 1: Judul Halaman [Kiri] sejajar dengan Tombol Buka Scanner [Kanan] -->
+        <!-- Baris 1: Judul Halaman -->
         <div class="flex items-center justify-between gap-2">
           <div class="flex items-center gap-1.5 sm:gap-2">
             <h2 class="text-sm sm:text-base font-semibold tracking-tight text-foreground whitespace-nowrap">
@@ -15,21 +15,6 @@
               <span>Live 5d</span>
             </Badge>
           </div>
-
-          <!-- Tombol Buka Scanner (Sejajar di Kanan Judul pada Mobile & Desktop) -->
-          <Button
-            v-if="canScanQr"
-            as-child
-            size="sm"
-            class="h-8 sm:h-9 px-2.5 sm:px-3 gap-1.5 text-xs shrink-0"
-            title="Buka Scanner QR"
-          >
-            <router-link to="/absensi/scanner">
-              <ScanLine class="size-3.5" />
-              <span class="hidden sm:inline">Buka Scanner</span>
-              <span class="sm:hidden">Scanner</span>
-            </router-link>
-          </Button>
         </div>
 
         <!-- Baris Filter & Pencarian:

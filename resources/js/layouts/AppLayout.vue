@@ -70,18 +70,18 @@
             <DropdownMenuTrigger as-child>
               <Button
                 variant="ghost"
-                class="h-10 shrink-0 gap-1.5 rounded-full px-1.5 hover:bg-muted/70 sm:gap-2 sm:px-2"
+                class="size-9 shrink-0 rounded-full p-0 hover:bg-muted/70 lg:h-10 lg:w-auto lg:gap-2 lg:px-2"
                 aria-label="Menu pengguna"
               >
-                <Avatar class="size-7.5 shrink-0 min-[360px]:size-8">
+                <Avatar class="size-8 shrink-0">
                   <AvatarFallback class="bg-emerald-500/15 text-xs font-semibold text-emerald-700 dark:bg-emerald-500/20 dark:text-emerald-300">
                     {{ userInitial }}
                   </AvatarFallback>
                 </Avatar>
-                <span class="max-w-[48px] truncate text-[11px] font-medium text-foreground min-[360px]:max-w-[74px] min-[360px]:text-xs sm:max-w-36 sm:text-sm md:max-w-44">
+                <span class="hidden max-w-44 truncate text-sm font-medium text-foreground lg:inline">
                   {{ user?.name }}
                 </span>
-                <ChevronDown class="size-3.5 shrink-0 text-muted-foreground" />
+                <ChevronDown class="hidden size-3.5 shrink-0 text-muted-foreground lg:block" />
               </Button>
             </DropdownMenuTrigger>
             <DropdownMenuContent align="end" class="w-56">
