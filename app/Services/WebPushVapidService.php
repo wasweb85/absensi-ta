@@ -78,7 +78,31 @@ class WebPushVapidService
             }
         }
 
-        throw new \RuntimeException('Gagal membuat pasangan kunci EC prime256v1 via OpenSSL.');
+        return self::createEcKeyPairFromRandomScalar();
+    }
+
+    /**
+     * Fallback untuk server serverless (mis. Vercel) yang tidak memiliki openssl.cnf sehingga
+     * openssl_pkey_new() gagal: bangun kunci privat P-256 dari skalar acak, lalu biarkan
+     * OpenSSL menurunkan kunci publiknya saat memuat kunci (tidak membutuhkan konfigurasi).
+     *
+     * @return \OpenSSLAsymmetricKey
+     */
+    protected static function createEcKeyPairFromRandomScalar()
+    {
+        do {
+            $d = random_bytes(32);
+        } while ($d === str_repeat("\x00", 32) || ord($d[0]) === 0xFF);
+
+        $der = hex2bin('30310201010420').$d.hex2bin('a00a06082a8648ce3d030107');
+        $pem = "-----BEGIN EC PRIVATE KEY-----\n".chunk_split(base64_encode($der), 64, "\n")."-----END EC PRIVATE KEY-----\n";
+
+        $resource = openssl_pkey_get_private($pem);
+        if ($resource === false) {
+            throw new \RuntimeException('Gagal membuat pasangan kunci EC prime256v1 via OpenSSL.');
+        }
+
+        return $resource;
     }
 
     /**
