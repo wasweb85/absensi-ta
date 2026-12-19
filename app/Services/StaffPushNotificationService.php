@@ -241,7 +241,7 @@ class StaffPushNotificationService
             'total_devices' => $subscriptions->count(),
             'message' => $result['sent'] > 0
                 ? 'Notifikasi tes berhasil dikirim ke perangkat Anda.'
-                : 'Gagal mengirim notifikasi tes ke push service.',
+                : 'Gagal mengirim notifikasi tes ke push service.'.(! empty($result['last_error']) ? ' Detail: '.mb_substr((string) $result['last_error'], 0, 300) : ''),
         ];
     }
 
@@ -622,6 +622,7 @@ class StaffPushNotificationService
     {
         $sent = 0;
         $failed = 0;
+        $lastError = null;
 
         foreach ($subscriptions as $subscription) {
             $result = $this->vapidService->sendToEndpoint(
@@ -634,6 +635,7 @@ class StaffPushNotificationService
             if ($result['expired']) {
                 $subscription->update(['is_active' => false]);
                 $failed++;
+                $lastError = $result['message'];
 
                 continue;
             }
@@ -643,10 +645,12 @@ class StaffPushNotificationService
                 $sent++;
             } else {
                 $failed++;
+                $lastError = $result['message'];
+                Log::warning('Push staf gagal terkirim: '.$result['message']);
             }
         }
 
-        return ['sent' => $sent, 'failed' => $failed];
+        return ['sent' => $sent, 'failed' => $failed, 'last_error' => $lastError];
     }
 
     protected function canDispatch(): bool
