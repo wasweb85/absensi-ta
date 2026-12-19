@@ -340,7 +340,7 @@ class StaffPushNotificationService
 
         $result = $this->sendBatch($subscriptions, [
             'title' => "Pengingat Jadwal Mengaji • {$settings['nama_instansi']}",
-            'body' => "Presensi dimulai pukul {$settings['jam_masuk']} WIB. Ketuk untuk membuka Scanner QR.",
+            'body' => 'Ayo semangat mendampingi santri belajar mengaji hari ini.',
             'url' => '/absensi/scanner',
             'tag' => "staff-reminder-{$todayStr}",
         ]);
