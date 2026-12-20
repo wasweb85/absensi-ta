@@ -51,9 +51,11 @@ class SettingController extends Controller
             'kontak_instansi',
             'no_hp_bendahara',
             'logo_lembaga',
+            'hari_aktif',
         ];
 
         $settings = Pengaturan::whereIn('key', $publicKeys)->pluck('value', 'key')->toArray();
+        $settings['hari_aktif'] = $settings['hari_aktif'] ?? 'Senin,Selasa,Rabu,Kamis,Jumat,Sabtu';
 
         $namaInstansi = $settings['nama_instansi'] ?? "TPQ Nurul Mun'im";
         if (empty($namaInstansi) || in_array(strtoupper(trim($namaInstansi)), ['E ABSENSI', 'E-ABSENSI', 'SISTEM TERPADU ABSENSI SANTRI', 'SISTEM TERPADU PRESENSI & NOTIFIKASI WHATSAPP SANTRI', 'TPQ & LEMBAGA'])) {

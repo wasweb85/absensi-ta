@@ -128,7 +128,7 @@ class StaffPushNotificationTest extends TestCase
         $this->assertFalse($sub->fresh()->is_active);
     }
 
-    public function test_creating_agenda_and_holiday_notifies_other_subscribed_staff(): void
+    public function test_creating_agenda_and_holiday_does_not_send_immediate_push(): void
     {
         Http::fake([
             'https://push.example.test/*' => Http::response('', 201),
@@ -147,9 +147,10 @@ class StaffPushNotificationTest extends TestCase
         $this->postJson('/api/agenda', [
             'tanggal' => '2026-12-25',
             'judul' => 'Rapat Evaluasi Ustadzah',
-            'kategori' => 'Rapat',
+            'kategori' => 'Penting',
             'keterangan' => 'Membahas jadwal ujian semester',
-        ])->assertCreated();
+        ])->assertCreated()
+            ->assertJsonPath('data.kategori', 'Penting');
 
         $this->postJson('/api/hari-libur', [
             'tanggal_mulai' => '2026-12-28',
@@ -157,9 +158,8 @@ class StaffPushNotificationTest extends TestCase
             'keterangan' => 'Libur Akhir Tahun',
         ])->assertCreated();
 
-        // Sekretaris (penginput) tidak dikirimi; Guru & Kepala masing-masing terima 2 push (agenda + libur) = 4 request
-        Http::assertSentCount(4);
-        Http::assertNotSent(fn ($req) => $req->url() === 'https://push.example.test/sub/sekretaris');
+        // Notifikasi agenda & libur hanya dikirim terjadwal H-1, tidak langsung saat input
+        Http::assertNothingSent();
     }
 
     public function test_izin_sakit_notifies_only_matching_wali_jilid_by_class_and_gender(): void

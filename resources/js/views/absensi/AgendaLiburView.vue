@@ -97,7 +97,7 @@
             v-for="(dayName, idx) in dayHeaders"
             :key="dayName"
             class="py-2 text-[11px] font-semibold uppercase tracking-wider"
-            :class="idx === 6 ? 'text-rose-500' : 'text-muted-foreground'"
+            :class="isRoutineHolidayCol(idx) ? 'text-rose-500' : 'text-muted-foreground'"
           >
             {{ dayName }}
           </div>
@@ -111,7 +111,7 @@
             class="min-h-[88px] sm:min-h-[108px] p-1.5 sm:p-2 transition-colors flex flex-col justify-between cursor-pointer group relative"
             :class="[
               cell.isCurrentMonth ? 'bg-card hover:bg-muted/50' : 'bg-muted/20 text-muted-foreground/50 hover:bg-muted/40',
-              cell.liburItems.length > 0 && cell.isCurrentMonth ? 'bg-rose-500/[0.04]' : '',
+              (cell.liburItems.length > 0 || cell.isRoutineHoliday) && cell.isCurrentMonth ? 'bg-rose-500/[0.04]' : '',
               cell.isToday ? 'ring-1 ring-inset ring-primary bg-primary/[0.03]' : ''
             ]"
             @click="onSelectDateCell(cell)"
@@ -123,7 +123,7 @@
                 :class="[
                   cell.isToday
                     ? 'bg-primary text-primary-foreground shadow-2xs'
-                    : (cell.isSunday || cell.liburItems.length > 0) && cell.isCurrentMonth
+                    : (cell.isRoutineHoliday || cell.liburItems.length > 0) && cell.isCurrentMonth
                       ? 'text-rose-600 dark:text-rose-400'
                       : cell.isCurrentMonth
                         ? 'text-foreground'
@@ -209,9 +209,18 @@
           >
             <CardHeader class="pb-2">
               <div class="flex items-center justify-between gap-2">
-                <Badge variant="secondary" class="font-mono text-xs font-semibold">
-                  {{ formatDateShort(item.tanggal) }}
-                </Badge>
+                <div class="flex items-center gap-1.5 flex-wrap">
+                  <Badge variant="secondary" class="font-mono text-xs font-semibold">
+                    {{ formatDateShort(item.tanggal) }}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    class="text-[10px] px-1.5 py-0 font-medium"
+                    :class="getCategoryBadgeClass(item.kategori)"
+                  >
+                    {{ item.kategori || 'Umum' }}
+                  </Badge>
+                </div>
                 <div v-if="canManageAgenda" class="flex items-center gap-1">
                   <Button
                     variant="ghost"
@@ -360,8 +369,15 @@
                 class="p-3 rounded-lg border border-emerald-500/30 bg-emerald-500/5 flex items-start justify-between gap-3"
               >
                 <div class="space-y-0.5">
-                  <div class="flex items-center gap-1.5">
+                  <div class="flex items-center gap-1.5 flex-wrap">
                     <Badge class="text-[10px] px-1.5 py-0 bg-emerald-600 text-white">Agenda Kegiatan</Badge>
+                    <Badge
+                      variant="outline"
+                      class="text-[10px] px-1.5 py-0 font-medium"
+                      :class="getCategoryBadgeClass(ag.kategori)"
+                    >
+                      {{ ag.kategori || 'Umum' }}
+                    </Badge>
                     <span class="text-[11px] font-mono text-muted-foreground">
                       {{ formatDateShort(ag.tanggal) }}
                     </span>
@@ -440,6 +456,24 @@
                   placeholder="Contoh: Ujian Kenaikan Jilid / Khataman"
                   class="h-9 text-xs"
                 />
+              </div>
+
+              <div class="space-y-1.5">
+                <Label class="text-xs font-medium">Kategori Kegiatan *</Label>
+                <div class="grid grid-cols-3 gap-2">
+                  <button
+                    v-for="kat in agendaCategories"
+                    :key="'add-kat-' + kat"
+                    type="button"
+                    class="h-8 rounded-lg border text-xs font-medium transition-colors cursor-pointer"
+                    :class="agendaForm.kategori === kat
+                      ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+                      : 'border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground'"
+                    @click="agendaForm.kategori = kat"
+                  >
+                    {{ kat }}
+                  </button>
+                </div>
               </div>
 
               <div class="space-y-1.5">
@@ -559,6 +593,24 @@
           </div>
 
           <div class="space-y-1.5">
+            <Label class="text-xs font-medium">Kategori Kegiatan *</Label>
+            <div class="grid grid-cols-3 gap-2">
+              <button
+                v-for="kat in agendaCategories"
+                :key="'edit-kat-' + kat"
+                type="button"
+                class="h-8 rounded-lg border text-xs font-medium transition-colors cursor-pointer"
+                :class="editAgendaForm.kategori === kat
+                  ? 'border-primary bg-primary text-primary-foreground shadow-2xs'
+                  : 'border-input bg-background text-muted-foreground hover:bg-muted hover:text-foreground'"
+                @click="editAgendaForm.kategori = kat"
+              >
+                {{ kat }}
+              </button>
+            </div>
+          </div>
+
+          <div class="space-y-1.5">
             <Label for="editAgendaKeterangan" class="text-xs font-medium">Keterangan / Detail</Label>
             <Textarea
               id="editAgendaKeterangan"
@@ -643,6 +695,33 @@ const monthNames = [
   'Juli', 'Agustus', 'September', 'Oktober', 'November', 'Desember',
 ];
 const dayHeaders = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
+const dayNamesFullByCol = ['senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu', 'minggu'];
+const dayNamesFullByJsDay = ['minggu', 'senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu'];
+const agendaCategories = ['Umum', 'Rutin', 'Penting'];
+
+// Hari aktif operasional dari Pengaturan Admin (hari di luar daftar ini = libur rutin)
+const activeDaysSet = ref(new Set(['senin', 'selasa', 'rabu', 'kamis', 'jumat', 'sabtu']));
+
+function isRoutineHolidayCol(colIdx) {
+  const name = dayNamesFullByCol[colIdx];
+  return name ? !activeDaysSet.value.has(name) : false;
+}
+
+function isRoutineHolidayDate(dateObj) {
+  const name = dayNamesFullByJsDay[dateObj.getDay()];
+  return name ? !activeDaysSet.value.has(name) : false;
+}
+
+function getCategoryBadgeClass(kategori) {
+  switch (kategori) {
+    case 'Penting':
+      return 'border-rose-500/30 bg-rose-500/10 text-rose-700 dark:text-rose-300';
+    case 'Rutin':
+      return 'border-blue-500/30 bg-blue-500/10 text-blue-700 dark:text-blue-300';
+    default:
+      return 'border-emerald-500/30 bg-emerald-500/10 text-emerald-700 dark:text-emerald-300';
+  }
+}
 
 // State Dialog Klik Tanggal
 const showDateModal = ref(false);
@@ -660,7 +739,7 @@ const editAgendaForm = ref({
   keterangan: '',
 });
 
-const agendaForm = ref({ tanggal: todayStr, judul: '', keterangan: '' });
+const agendaForm = ref({ tanggal: todayStr, judul: '', kategori: 'Umum', keterangan: '' });
 const liburForm = ref({ tanggal_mulai: todayStr, tanggal_selesai: todayStr, keterangan: '' });
 
 function formatYmd(year, monthZeroBased, day) {
@@ -734,7 +813,7 @@ const calendarCells = computed(() => {
       dayNumber: d,
       isCurrentMonth: false,
       isToday: dateStr === todayStr,
-      isSunday: prevDate.getDay() === 0,
+      isRoutineHoliday: isRoutineHolidayDate(prevDate),
       agendaItems: getAgendasForDate(dateStr),
       liburItems: getLibursForDate(dateStr),
     });
@@ -749,7 +828,7 @@ const calendarCells = computed(() => {
       dayNumber: d,
       isCurrentMonth: true,
       isToday: dateStr === todayStr,
-      isSunday: curDate.getDay() === 0,
+      isRoutineHoliday: isRoutineHolidayDate(curDate),
       agendaItems: getAgendasForDate(dateStr),
       liburItems: getLibursForDate(dateStr),
     });
@@ -765,7 +844,7 @@ const calendarCells = computed(() => {
       dayNumber: d,
       isCurrentMonth: false,
       isToday: dateStr === todayStr,
-      isSunday: nextDate.getDay() === 0,
+      isRoutineHoliday: isRoutineHolidayDate(nextDate),
       agendaItems: getAgendasForDate(dateStr),
       liburItems: getLibursForDate(dateStr),
     });
@@ -803,6 +882,7 @@ function onSelectDateCell(cell) {
   agendaForm.value = {
     tanggal: cell.dateStr,
     judul: '',
+    kategori: 'Umum',
     keterangan: '',
   };
   liburForm.value = {
@@ -819,6 +899,7 @@ function openQuickAddOnDate(dateStr, formType = 'agenda') {
   agendaForm.value = {
     tanggal: dateStr,
     judul: '',
+    kategori: 'Umum',
     keterangan: '',
   };
   liburForm.value = {
@@ -860,6 +941,22 @@ const loadLibur = async () => {
   } catch (e) {}
 };
 
+const loadOperationalDays = async () => {
+  try {
+    const res = await api.get('/pengaturan/public');
+    const raw = res.data?.data?.hari_aktif;
+    if (typeof raw === 'string' && raw.trim() !== '') {
+      const parsed = raw
+        .split(',')
+        .map((d) => d.trim().toLowerCase())
+        .filter(Boolean);
+      if (parsed.length > 0) {
+        activeDaysSet.value = new Set(parsed);
+      }
+    }
+  } catch (e) {}
+};
+
 const saveAgenda = async () => {
   if (!canManageAgenda.value) return;
   isSubmitting.value = true;
@@ -867,6 +964,7 @@ const saveAgenda = async () => {
     await api.post('/agenda', agendaForm.value);
     toast.success('Agenda kegiatan berhasil ditambahkan!');
     agendaForm.value.judul = '';
+    agendaForm.value.kategori = 'Umum';
     agendaForm.value.keterangan = '';
     await loadAgenda();
   } catch (e) {
@@ -960,6 +1058,7 @@ const deleteLibur = async (id) => {
 };
 
 onMounted(() => {
+  loadOperationalDays();
   loadAgenda();
   loadLibur();
 });

@@ -6,12 +6,8 @@ use App\Http\Controllers\Controller;
 use App\Models\ActivityLog;
 use App\Models\Agenda;
 use App\Models\HariLibur;
-use App\Services\StaffPushNotificationService;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Facades\Log;
-
-use function Illuminate\Support\defer;
 
 class AgendaLiburController extends Controller
 {
@@ -57,15 +53,6 @@ class AgendaLiburController extends Controller
                 'tanggal' => $agenda->tanggal,
             ]
         );
-
-        $actorId = $request->user()?->id;
-        defer(function () use ($agenda, $actorId) {
-            try {
-                app(StaffPushNotificationService::class)->notifyAgendaCreated($agenda, $actorId);
-            } catch (\Throwable $e) {
-                Log::warning('Gagal kirim push notifikasi agenda baru: '.$e->getMessage());
-            }
-        });
 
         return response()->json([
             'success' => true,
@@ -169,15 +156,6 @@ class AgendaLiburController extends Controller
                 'tanggal_selesai' => $libur->tanggal_selesai,
             ]
         );
-
-        $actorId = $request->user()?->id;
-        defer(function () use ($libur, $actorId) {
-            try {
-                app(StaffPushNotificationService::class)->notifyLiburCreated($libur, $actorId);
-            } catch (\Throwable $e) {
-                Log::warning('Gagal kirim push notifikasi hari libur baru: '.$e->getMessage());
-            }
-        });
 
         return response()->json([
             'success' => true,
