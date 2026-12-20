@@ -72,6 +72,7 @@ class SettingController extends Controller
                 'alamat_instansi' => $settings['alamat_instansi'] ?? '',
                 'kontak_instansi' => $settings['kontak_instansi'] ?? '',
                 'logo_lembaga' => ! empty($settings['logo_lembaga']) ? $settings['logo_lembaga'] : '/LOGOTPQ.png',
+                'hari_aktif' => $settings['hari_aktif'],
             ],
         ]);
     }
