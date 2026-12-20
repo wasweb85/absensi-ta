@@ -603,18 +603,10 @@ const displayedAgendaItems = computed(() => {
 
   if (normalized.length === 0) return [];
 
-  // Prioritaskan agenda/libur hari ini & mendatang (terdekat lebih dulu)
-  const upcoming = normalized
+  // Hanya tampilkan agenda/libur yang berlangsung hari ini atau mendatang (terdekat lebih dulu)
+  return normalized
     .filter((item) => item.endDate >= todayYmd)
-    .sort((a, b) => a.startDate.localeCompare(b.startDate));
-
-  if (upcoming.length > 0) {
-    return upcoming.slice(0, 3);
-  }
-
-  // Jika belum ada agenda mendatang, tampilkan yang terbaru
-  return [...normalized]
-    .sort((a, b) => b.startDate.localeCompare(a.startDate))
+    .sort((a, b) => a.startDate.localeCompare(b.startDate))
     .slice(0, 3);
 });
 </script>
