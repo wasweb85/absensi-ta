@@ -232,8 +232,10 @@ class StaffPushNotificationTest extends TestCase
 
         $kelas = Kelas::create(['nama_kelas' => 'Jilid 1', 'warna_label' => '#10b981']);
         $guru = $this->createStaff('guru', $kelas->id, 'P');
+        $guruNonWali = $this->createStaff('guru');
         $kepala = $this->createStaff('kepala');
         $this->registerSubscription($guru, 'https://push.example.test/sub/guru-cron');
+        $this->registerSubscription($guruNonWali, 'https://push.example.test/sub/guru-non-wali-cron');
         $this->registerSubscription($kepala, 'https://push.example.test/sub/kepala-cron');
 
         $s1 = Siswa::create([
@@ -274,10 +276,10 @@ class StaffPushNotificationTest extends TestCase
         /** @var StaffPushNotificationService $service */
         $service = app(StaffPushNotificationService::class);
 
-        // 1. 14:45 WIB (15 menit sebelum jam_masuk 15:00) -> kirim pengingat ke guru saja (1)
+        // 1. 14:45 WIB (15 menit sebelum jam_masuk 15:00) -> kirim pengingat ke semua guru & staf tanpa syarat id_kelas (3)
         $resReminder1 = $service->runScheduledDispatches(Carbon::create(2026, 12, 21, 14, 45, 0, 'Asia/Jakarta'));
         $this->assertTrue($resReminder1['reminder']['triggered']);
-        $this->assertSame(1, $resReminder1['reminder']['sent']);
+        $this->assertSame(3, $resReminder1['reminder']['sent']);
 
         // Panggil ulang 14:50 -> idempotent, tidak kirim lagi
         $resReminder2 = $service->runScheduledDispatches(Carbon::create(2026, 12, 21, 14, 50, 0, 'Asia/Jakarta'));
@@ -292,12 +294,12 @@ class StaffPushNotificationTest extends TestCase
         $resUnscanned2 = $service->runScheduledDispatches(Carbon::create(2026, 12, 21, 15, 40, 0, 'Asia/Jakarta'));
         $this->assertFalse($resUnscanned2['unscanned']['triggered']);
 
-        // 3. 19:00 WIB -> kirim pengingat H-1 Agenda & H-1 Libur ke guru & kepala (2 + 2 = 4)
+        // 3. 19:00 WIB -> kirim pengingat H-1 Agenda & H-1 Libur ke semua staf (3 + 3 = 6)
         $resH1First = $service->runScheduledDispatches(Carbon::create(2026, 12, 21, 19, 5, 0, 'Asia/Jakarta'));
         $this->assertSame(1, $resH1First['h1_agenda']['triggered']);
-        $this->assertSame(2, $resH1First['h1_agenda']['sent']);
+        $this->assertSame(3, $resH1First['h1_agenda']['sent']);
         $this->assertSame(1, $resH1First['h1_libur']['triggered']);
-        $this->assertSame(2, $resH1First['h1_libur']['sent']);
+        $this->assertSame(3, $resH1First['h1_libur']['sent']);
 
         // Panggil ulang 19:30 -> idempotent, tidak kirim lagi
         $resH1Second = $service->runScheduledDispatches(Carbon::create(2026, 12, 21, 19, 30, 0, 'Asia/Jakarta'));

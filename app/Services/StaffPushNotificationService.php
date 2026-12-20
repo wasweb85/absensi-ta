@@ -323,20 +323,11 @@ class StaffPushNotificationService
             return ['triggered' => false, 'sent' => 0, 'failed' => 0];
         }
 
-        $waliUserIds = User::query()
-            ->whereIn('role', self::WALI_JILID_ROLES)
-            ->whereNotNull('id_kelas')
-            ->pluck('id')
-            ->all();
+        $subscriptions = $this->getActiveSubscriptionsByRoles(self::STAFF_ROLES);
 
-        if ($waliUserIds === []) {
+        if ($subscriptions->isEmpty()) {
             return ['triggered' => true, 'sent' => 0, 'failed' => 0];
         }
-
-        $subscriptions = StaffPushSubscription::query()
-            ->whereIn('user_id', $waliUserIds)
-            ->where('is_active', true)
-            ->get();
 
         $result = $this->sendBatch($subscriptions, [
             'title' => "Pengingat Jadwal Mengaji • {$settings['nama_instansi']}",
