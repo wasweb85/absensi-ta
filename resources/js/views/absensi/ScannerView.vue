@@ -15,19 +15,25 @@
       <div class="flex items-center gap-2 text-xs flex-wrap">
         <Badge variant="outline" class="gap-1 font-normal text-xs py-1">
           <span class="text-muted-foreground">Buka:</span>
-          <strong class="font-semibold text-foreground">{{ configData.jam_masuk }}</strong>
+          <strong class="font-semibold text-foreground">{{ configData.jam_masuk || '-' }}</strong>
         </Badge>
         <Badge variant="secondary" class="gap-1 font-normal text-xs py-1 border-amber-500/20 bg-amber-500/10 text-amber-700 dark:text-amber-400">
           <Clock class="size-3" />
           <span>Batas Terlambat:</span>
-          <strong class="font-semibold">{{ configData.jam_terlambat }}</strong>
+          <strong class="font-semibold">{{ configData.jam_terlambat || '-' }}</strong>
         </Badge>
         <Badge variant="outline" class="gap-1 font-normal text-xs py-1 border-rose-500/30 bg-rose-500/5 text-rose-700 dark:text-rose-400">
           <span class="text-muted-foreground">Tutup Scan:</span>
-          <strong class="font-semibold">{{ configData.jam_tutup_scan || configData.jam_pulang || '12:00' }}</strong>
+          <strong class="font-semibold">{{ configData.jam_tutup_scan || configData.jam_pulang || '-' }}</strong>
         </Badge>
         <!-- Status Operasional Realtime -->
-        <Badge variant="outline" class="gap-1.5 font-medium text-xs py-1 transition-colors" :class="scanStatusInfo.classes">
+        <Badge
+          variant="outline"
+          class="gap-1.5 font-medium text-xs py-1 transition-colors"
+          :class="[scanStatusInfo.classes, configStatus === 'error' ? 'cursor-pointer hover:opacity-80' : '']"
+          :title="configError || (isUsingCachedConfig ? 'Menampilkan jadwal terakhir tersimpan (belum tersinkron ulang)' : '')"
+          @click="configStatus === 'error' ? loadConfig() : null"
+        >
           <span class="size-2 rounded-full" :class="scanStatusInfo.dotClass"></span>
           <span>{{ scanStatusInfo.label }}</span>
         </Badge>
@@ -401,18 +407,86 @@ const lastScannedTime = ref(0);
 const lastResult = ref(null);
 const scanLogs = ref([]);
 
+const CONFIG_CACHE_KEY = 'scanner_last_valid_config';
+const CONFIG_RETRY_DELAYS_MS = [1500, 3000];
+
+const configStatus = ref('loading'); // 'loading' | 'ready' | 'error'
+const configError = ref('');
+const isUsingCachedConfig = ref(false);
 const configData = ref({
-  jam_masuk: '07:00',
-  jam_terlambat: '07:15',
-  jam_pulang: '12:00',
-  jam_tutup_scan: '12:00',
+  jam_masuk: '',
+  jam_terlambat: '',
+  jam_pulang: '',
+  jam_tutup_scan: '',
 });
 
+let isScanLocked = false;
+let isLoadingConfig = false;
+let isUnmounted = false;
+let configRetryTimer = null;
+let serverTimeOffsetMs = 0;
+
+function readCachedConfig() {
+  try {
+    const raw = localStorage.getItem(CONFIG_CACHE_KEY);
+    if (!raw) return null;
+    const parsed = JSON.parse(raw);
+    if (parsed && parsed.jam_masuk && (parsed.jam_tutup_scan || parsed.jam_pulang)) {
+      return {
+        jam_masuk: String(parsed.jam_masuk),
+        jam_terlambat: String(parsed.jam_terlambat || ''),
+        jam_pulang: String(parsed.jam_pulang || parsed.jam_tutup_scan),
+        jam_tutup_scan: String(parsed.jam_tutup_scan || parsed.jam_pulang),
+      };
+    }
+  } catch (e) {}
+  return null;
+}
+
+function saveCachedConfig(cfg) {
+  try {
+    localStorage.setItem(CONFIG_CACHE_KEY, JSON.stringify({
+      ...cfg,
+      saved_at: Date.now(),
+    }));
+  } catch (e) {}
+}
+
+function getCurrentServerShort() {
+  const adjusted = new Date(Date.now() + serverTimeOffsetMs);
+  return `${String(adjusted.getHours()).padStart(2, '0')}:${String(adjusted.getMinutes()).padStart(2, '0')}`;
+}
+
 const scanStatusInfo = computed(() => {
-  const now = new Date();
-  const currentShort = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const buka = configData.value.jam_masuk || '07:00';
-  const tutup = configData.value.jam_tutup_scan || configData.value.jam_pulang || '12:00';
+  if (configStatus.value === 'loading') {
+    return {
+      label: 'Memuat Jadwal...',
+      classes: 'border-border bg-muted/40 text-muted-foreground',
+      dotClass: 'bg-muted-foreground animate-pulse',
+    };
+  }
+
+  if (configStatus.value === 'error') {
+    return {
+      label: isUsingCachedConfig.value
+        ? 'Koneksi Bermasalah (Jadwal Terakhir)'
+        : 'Jadwal Gagal Dimuat • Coba Lagi',
+      classes: 'border-amber-500/40 bg-amber-500/10 text-amber-700 dark:text-amber-400',
+      dotClass: 'bg-amber-500',
+    };
+  }
+
+  const buka = configData.value.jam_masuk;
+  const tutup = configData.value.jam_tutup_scan || configData.value.jam_pulang;
+  if (!buka || !tutup) {
+    return {
+      label: 'Jadwal Belum Tersedia',
+      classes: 'border-border bg-muted/40 text-muted-foreground',
+      dotClass: 'bg-muted-foreground',
+    };
+  }
+
+  const currentShort = getCurrentServerShort();
 
   if (currentShort < buka) {
     return {
@@ -640,39 +714,16 @@ function extractNisn(raw) {
 
 const executeScan = async (rawCode, metode = 'qr_kamera') => {
   const nisnToScan = extractNisn(rawCode);
-  if (!nisnToScan || isProcessing.value) return;
+  if (!nisnToScan || isProcessing.value || isScanLocked) return;
 
-  // 1. Validasi waktu operasional langsung di browser (0 ms - instan tanpa tunggu HTTP)
-  const now = new Date();
-  const currentShort = `${String(now.getHours()).padStart(2, '0')}:${String(now.getMinutes()).padStart(2, '0')}`;
-  const buka = configData.value.jam_masuk || '07:00';
-  const tutup = configData.value.jam_tutup_scan || configData.value.jam_pulang || '12:00';
-
-  if (currentShort < buka) {
-    playSound(false);
-    isScanErrorFlash.value = true;
-    setTimeout(() => { isScanErrorFlash.value = false; }, 600);
-    const msg = `Waktu scan presensi hari ini belum dibuka (buka pukul ${buka} WIB). Silakan scan saat jam buka presensi dimulai.`;
-    lastResult.value = { success: false, message: msg, data: null };
-    toast.error(msg);
-    return;
-  }
-
-  if (currentShort > tutup) {
-    playSound(false);
-    isScanErrorFlash.value = true;
-    setTimeout(() => { isScanErrorFlash.value = false; }, 600);
-    const msg = `Waktu scan presensi hari ini sudah ditutup (tutup pukul ${tutup} WIB). Presensi hanya dapat diinput manual oleh ustadz/ustadzah.`;
-    lastResult.value = { success: false, message: msg, data: null };
-    toast.error(msg);
-    return;
-  }
-
+  // Kunci proses dan catat cooldown di awal agar pembacaan frame berulang tidak pernah memicu request/notifikasi ganda
+  isScanLocked = true;
   isProcessing.value = true;
   lastScannedCode.value = nisnToScan;
   lastScannedTime.value = Date.now();
 
   try {
+    // Backend Laravel (Carbon Asia/Jakarta + TiDB) adalah satu-satunya sumber kebenaran validasi waktu scan
     const response = await api.post('/absensi/scan', {
       nisn: nisnToScan,
       scanner_role: role.value || 'guru',
@@ -701,7 +752,10 @@ const executeScan = async (rawCode, metode = 'qr_kamera') => {
 
     toast.success(res.message);
   } catch (err) {
-    const msg = err.response?.data?.message || 'Gagal memproses absensi.';
+    const isNetworkError = !err.response;
+    const msg = isNetworkError
+      ? 'Koneksi ke server gagal. Absensi belum dicatat, silakan coba scan kembali saat jaringan stabil.'
+      : (err.response?.data?.message || 'Gagal memproses absensi.');
     const data = err.response?.data?.data || null;
 
     lastResult.value = {
@@ -715,13 +769,20 @@ const executeScan = async (rawCode, metode = 'qr_kamera') => {
     setTimeout(() => { isScanErrorFlash.value = false; }, 500);
 
     toast.error(msg);
+
+    if (isNetworkError && configStatus.value === 'ready') {
+      configStatus.value = 'error';
+      configError.value = 'Koneksi ke server sempat terputus.';
+      isUsingCachedConfig.value = Boolean(configData.value.jam_masuk);
+    }
   } finally {
     isProcessing.value = false;
+    isScanLocked = false;
   }
 };
 
 const handleCameraScan = (decodedText) => {
-  if (isProcessing.value) return;
+  if (isProcessing.value || isScanLocked) return;
 
   const code = extractNisn(decodedText);
   if (!code) return;
@@ -1007,34 +1068,101 @@ const flipCamera = async () => {
   await startCamera(newMode);
 };
 
-const loadConfig = async () => {
+const loadConfig = async (attempt = 0) => {
+  if (isLoadingConfig || isUnmounted) return;
+  isLoadingConfig = true;
+
+  if (configRetryTimer) {
+    clearTimeout(configRetryTimer);
+    configRetryTimer = null;
+  }
+
+  if (attempt === 0 && configStatus.value !== 'ready') {
+    configStatus.value = 'loading';
+    configError.value = '';
+  }
+
   try {
-    const res = await api.get('/absensi/config');
-    if (res.data.success) {
-      configData.value = {
-        jam_masuk: res.data.jam_masuk,
-        jam_terlambat: res.data.jam_terlambat,
-        jam_pulang: res.data.jam_pulang || '12:00',
-        jam_tutup_scan: res.data.jam_tutup_scan || res.data.jam_pulang || '12:00',
-      };
+    const res = await api.get('/absensi/config', { timeout: 10000 });
+    const data = res.data;
+    const jamMasuk = data?.jam_masuk ? String(data.jam_masuk).trim() : '';
+    const jamTutup = String(data?.jam_tutup_scan || data?.jam_pulang || '').trim();
+
+    if (!data?.success || !jamMasuk || !jamTutup) {
+      throw new Error('Respons konfigurasi jadwal tidak lengkap.');
     }
-  } catch (e) {}
+
+    const validConfig = {
+      jam_masuk: jamMasuk,
+      jam_terlambat: String(data.jam_terlambat || '').trim(),
+      jam_pulang: String(data.jam_pulang || jamTutup).trim(),
+      jam_tutup_scan: jamTutup,
+    };
+
+    if (data.server_date && data.server_time_short) {
+      const serverTs = Date.parse(`${data.server_date}T${data.server_time_short}:00+07:00`);
+      if (!Number.isNaN(serverTs)) {
+        serverTimeOffsetMs = serverTs - Date.now();
+      }
+    }
+
+    configData.value = validConfig;
+    configStatus.value = 'ready';
+    configError.value = '';
+    isUsingCachedConfig.value = false;
+    saveCachedConfig(validConfig);
+  } catch (e) {
+    const nextDelay = CONFIG_RETRY_DELAYS_MS[attempt];
+    if (!isUnmounted && typeof nextDelay === 'number') {
+      configRetryTimer = setTimeout(() => {
+        isLoadingConfig = false;
+        loadConfig(attempt + 1);
+      }, nextDelay);
+      return;
+    }
+
+    const cached = readCachedConfig();
+    if (cached) {
+      configData.value = cached;
+      isUsingCachedConfig.value = true;
+    } else {
+      isUsingCachedConfig.value = false;
+    }
+    configStatus.value = 'error';
+    configError.value = 'Gagal memuat jadwal dari server. Validasi tetap diproses langsung oleh server.';
+  } finally {
+    if (!configRetryTimer) {
+      isLoadingConfig = false;
+    }
+  }
+};
+
+const handleOnline = () => {
+  loadConfig(0);
 };
 
 onMounted(() => {
+  isUnmounted = false;
   window.addEventListener('pointerdown', unlockAudio, { passive: true });
   window.addEventListener('touchstart', unlockAudio, { passive: true });
   window.addEventListener('keydown', unlockAudio, { passive: true });
   window.addEventListener('click', unlockAudio, { passive: true });
+  window.addEventListener('online', handleOnline);
   loadConfig();
   startCamera();
 });
 
 onUnmounted(() => {
+  isUnmounted = true;
+  if (configRetryTimer) {
+    clearTimeout(configRetryTimer);
+    configRetryTimer = null;
+  }
   window.removeEventListener('pointerdown', unlockAudio);
   window.removeEventListener('touchstart', unlockAudio);
   window.removeEventListener('keydown', unlockAudio);
   window.removeEventListener('click', unlockAudio);
+  window.removeEventListener('online', handleOnline);
   stopCamera();
 });
 </script>
